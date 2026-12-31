@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { ItemStatus } from "@/generated/prisma/enums";
-import { SIGNATURE_GATED_STATUSES } from "@/lib/domain/statusRules";
+import { manualStatusChoices, statusLabel } from "@/lib/domain/statusRules";
 import { updateStatusAction } from "./actions";
 
 export function StatusSelectForm({
@@ -13,29 +14,38 @@ export function StatusSelectForm({
   traceItemId: string;
   currentStatus: ItemStatus;
 }) {
-  const selectableStatuses = Object.values(ItemStatus).filter(
-    (status) => !SIGNATURE_GATED_STATUSES.has(status) || status === currentStatus
-  );
+  const [next, setNext] = useState<string>(currentStatus);
+  const choices = manualStatusChoices(currentStatus);
 
   return (
-    <form action={updateStatusAction} className="flex items-center gap-2">
+    <form
+      action={updateStatusAction}
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        if (next === ItemStatus.RETIRED && !window.confirm("Retire this record? This is permanent.")) {
+          e.preventDefault();
+        }
+      }}
+    >
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="traceItemId" value={traceItemId} />
       <select
         name="status"
-        defaultValue={currentStatus}
-        disabled={SIGNATURE_GATED_STATUSES.has(currentStatus)}
-        onChange={(e) => e.currentTarget.form?.requestSubmit()}
-        className="rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-900"
+        aria-label="Status"
+        value={next}
+        onChange={(e) => setNext(e.target.value)}
+        className="input"
       >
-        {selectableStatuses.map((status) => (
+        {[currentStatus, ...choices].map((status) => (
           <option key={status} value={status}>
-            {status.replace("_", " ")}
+            {statusLabel(status)}
           </option>
         ))}
       </select>
-      {SIGNATURE_GATED_STATUSES.has(currentStatus) && (
-        <span className="text-xs text-neutral-400">(use signatures below to change)</span>
+      {next !== currentStatus && (
+        <button type="submit" className="btn btn-primary btn-sm">
+          Change status
+        </button>
       )}
     </form>
   );

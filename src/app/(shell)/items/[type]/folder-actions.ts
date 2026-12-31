@@ -3,7 +3,7 @@
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getItemTypeConfigBySlug, isProductScopedType } from "@/lib/domain/itemTypes";
-import { requireUser } from "@/lib/auth/session";
+import { requireWriter } from "@/lib/auth/session";
 import { getCurrentProductId } from "@/lib/auth/currentProduct";
 import {
   createFolder,
@@ -26,7 +26,7 @@ export async function createFolderAction(
   _prevState: FolderFormState,
   formData: FormData
 ): Promise<FolderFormState> {
-  const user = await requireUser();
+  const user = await requireWriter();
   const config = requireConfig(slug);
   const name = (formData.get("name") as string) ?? "";
   const productId = isProductScopedType(config.type) ? await getCurrentProductId() : null;
@@ -39,7 +39,7 @@ export async function createFolderAction(
 }
 
 export async function renameFolderAction(formData: FormData) {
-  const user = await requireUser();
+  const user = await requireWriter();
   const slug = formData.get("slug") as string;
   const folderId = formData.get("folderId") as string;
   const name = formData.get("name") as string;
@@ -54,7 +54,7 @@ export async function renameFolderAction(formData: FormData) {
  * is normally just "stay put" — the folder's contents move up into this same
  * view). */
 export async function deleteFolderAction(formData: FormData) {
-  const user = await requireUser();
+  const user = await requireWriter();
   const slug = formData.get("slug") as string;
   const folderId = formData.get("folderId") as string;
   const currentFolderId = (formData.get("currentFolderId") as string) || null;
@@ -71,7 +71,7 @@ export async function moveItemToFolderAction(
   traceItemId: string,
   folderId: string | null
 ): Promise<FolderFormState> {
-  const user = await requireUser();
+  const user = await requireWriter();
   requireConfig(slug);
 
   const result = await moveItemToFolder(traceItemId, folderId, user);

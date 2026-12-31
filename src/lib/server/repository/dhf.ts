@@ -1,22 +1,16 @@
 import "server-only";
 import { db } from "@/lib/server/db";
 import { ItemType } from "@/generated/prisma/enums";
+import { revisionLabel } from "@/lib/ddf/catalog";
 import { getItemTypeConfig } from "@/lib/domain/itemTypes";
 
-/**
- * The design-control record types that make up a Design History File:
- * the governing plan plus every requirement/output/test type it's expected
- * to cover (see gapRules.ts's GOVERNS-based rules for the same set, minus
- * the plan itself).
- */
+/** Design-control record types that sit alongside the documents. */
 const DHF_SECTION_TYPES: ItemType[] = [
-  ItemType.DESIGN_PLAN,
   ItemType.USER_NEED,
   ItemType.DESIGN_INPUT,
   ItemType.DESIGN_OUTPUT,
   ItemType.VERIFICATION_TEST,
   ItemType.VALIDATION_TEST,
-  ItemType.CONTROLLED_DOCUMENT,
 ];
 
 export type DhfRow = {
@@ -24,11 +18,11 @@ export type DhfRow = {
   humanCode: string;
   title: string;
   status: string;
-  versionNumber: number;
+  versionNumber: string;
 };
 
 export type DhfSection = {
-  itemType: ItemType;
+  itemType: ItemType | "DOCUMENT";
   label: string;
   items: DhfRow[];
 };
@@ -51,7 +45,23 @@ export async function getDhfSections(productId?: string): Promise<DhfSection[]> 
     else byType.set(item.itemType, [item]);
   }
 
-  return DHF_SECTION_TYPES.map((itemType) => ({
+  const documents = await db.document.findMany({
+    where: productId ? { OR: [{ productId }, { productId: null, traceItemId: null }] } : {},
+    orderBy: { code: "asc" },
+  });
+  const documentSection: DhfSection = {
+    itemType: "DOCUMENT",
+    label: "Controlled documents",
+    items: documents.map((d) => ({
+      id: d.id,
+      humanCode: d.code,
+      title: d.title,
+      status: d.status,
+      versionNumber: revisionLabel(d.revisionNumber),
+    })),
+  };
+
+  const records: DhfSection[] = DHF_SECTION_TYPES.map((itemType) => ({
     itemType,
     label: getItemTypeConfig(itemType).pluralLabel,
     items: (byType.get(itemType) ?? []).map((i) => ({
@@ -59,7 +69,8 @@ export async function getDhfSections(productId?: string): Promise<DhfSection[]> 
       humanCode: i.humanCode,
       title: i.title,
       status: i.status,
-      versionNumber: i.currentVersionNo,
+      versionNumber: String(i.currentVersionNo),
     })),
   }));
+  return [documentSection, ...records];
 }

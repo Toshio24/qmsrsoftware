@@ -1,5 +1,5 @@
-// QMS Document Trace Matrix — data model.
-// See /Users/toshin/.claude/plans/compiled-weaving-graham.md for the design rationale.
+// QMS data model: controlled documents (collaborative, reviewed, e-signed),
+// traceable records, quality operations, and an append-only audit trail.
 
 generator client {
   provider = "prisma-client"
@@ -21,7 +21,6 @@ enum UserRole {
 }
 
 enum ItemType {
-  DESIGN_PLAN
   USER_NEED
   DESIGN_INPUT
   DESIGN_OUTPUT
@@ -29,7 +28,6 @@ enum ItemType {
   RISK_CONTROL
   VERIFICATION_TEST
   VALIDATION_TEST
-  CONTROLLED_DOCUMENT
   SUPPLIER
   SUPPLIER_AUDIT
   CAPA
@@ -64,7 +62,6 @@ enum LinkType {
   SUPPLIED_BY
   TRAINED_ON
   USED_EQUIPMENT
-  GOVERNS
 }
 
 enum LinkStatus {
@@ -127,6 +124,14 @@ enum AuditAction {
   CUSTOM_FIELD_ADD
   CUSTOM_FIELD_REMOVE
   SIGNATURE
+  SIGNATURE_FAILED
+  SUBMIT
+  REVIEW_DECISION
+  APPROVAL
+  WITHDRAW
+  REVISE
+  RESTORE
+  COMMENT
   LOGIN
   LOGIN_FAILED
   LOGOUT
@@ -139,6 +144,9 @@ enum AuditAction {
 // ---------- Users & sessions ----------
 
 model User {
+  vendorEvaluations VendorEvaluation[]
+  vendorContacts    VendorContact[]
+  timelineOwned TimelineEvent[]
   id                 String    @id @default(uuid())
   username           String    @unique
   fullName           String
@@ -150,6 +158,15 @@ model User {
   failedLoginCount   Int       @default(0)
   lockedUntil        DateTime?
   createdAt          DateTime  @default(now())
+
+  // Chosen at first sign-in; answering both lets a locked-out person back in.
+  securityQuestion1   String?
+  securityAnswer1Hash String?
+  securityQuestion2   String?
+  securityAnswer2Hash String?
+  /// Tries at the questions since the password was last right or an admin unlocked.
+  recoveryAttempts    Int       @default(0)
+  recoveredAt         DateTime?
 
   sessions Session[]
 
@@ -165,26 +182,38 @@ model User {
   testsExecuted       TestResult[]  @relation("TestExecutedBy")
   testsReviewed       TestResult[]  @relation("TestReviewedBy")
 
-  designPlanVersions         DesignPlanVersion[]
-  userNeedVersions           UserNeedVersion[]
-  designInputVersions        DesignInputVersion[]
-  designOutputVersions       DesignOutputVersion[]
-  riskItemVersions           RiskItemVersion[]
-  riskControlVersions        RiskControlVersion[]
-  verificationTestVersions   VerificationTestVersion[]
-  validationTestVersions     ValidationTestVersion[]
-  controlledDocumentVersions ControlledDocumentVersion[]
-  supplierVersions           SupplierVersion[]
-  supplierAuditVersions      SupplierAuditVersion[]
-  capaVersions               CapaVersion[]
-  nonconformanceVersions     NonconformanceVersion[]
-  complaintVersions          ComplaintVersion[]
-  internalAuditVersions      InternalAuditVersion[]
-  managementReviewVersions   ManagementReviewVersion[]
-  trainingRecordVersions     TrainingRecordVersion[]
-  equipmentVersions          EquipmentVersion[]
+  userNeedVersions         UserNeedVersion[]
+  designInputVersions      DesignInputVersion[]
+  designOutputVersions     DesignOutputVersion[]
+  riskItemVersions         RiskItemVersion[]
+  riskControlVersions      RiskControlVersion[]
+  verificationTestVersions VerificationTestVersion[]
+  validationTestVersions   ValidationTestVersion[]
+  supplierVersions         SupplierVersion[]
+  supplierAuditVersions    SupplierAuditVersion[]
+  capaVersions             CapaVersion[]
+  nonconformanceVersions   NonconformanceVersion[]
+  complaintVersions        ComplaintVersion[]
+  internalAuditVersions    InternalAuditVersion[]
+  managementReviewVersions ManagementReviewVersion[]
+  trainingRecordVersions   TrainingRecordVersion[]
+  equipmentVersions        EquipmentVersion[]
+
+  documentsCreated  Document[]           @relation("DocumentCreatedBy")
+  documentUpdates   DocumentUpdate[]
+  checkpoints       DocumentCheckpoint[]
+  roundsSubmitted   ReviewRound[]        @relation("RoundSubmittedBy")
+  roundsToApprove   ReviewRound[]        @relation("RoundApprover")
+  reviewAssignments ReviewAssignment[]
+  comments          Comment[]            @relation("CommentAuthor")
+  commentsResolved  Comment[]            @relation("CommentResolver")
+  templateVersions  TemplateVersion[]
+  assets            Asset[]
+  applicability     Applicability[]
 
   @@map("users")
+  documentLinksCreated DocumentLink[] @relation("DocumentLinkCreatedBy")
+  documentLinksRemoved DocumentLink[] @relation("DocumentLinkRemovedBy")
 }
 
 model Session {
@@ -201,19 +230,28 @@ model Session {
 }
 
 // ---------- Products (devices) ----------
-// A product scopes the "Design Control" + "Risk Management" item types (see
-// PRODUCT_SCOPED_TYPES in lib/domain/itemTypes.ts) so e.g. LapRotator's and
-// ENT's Design Inputs are kept completely separate. The remaining "Quality
-// Operations" types (Suppliers, CAPAs, Training Records, ...) are
-// organizational, not per-device, and are never scoped to a product —
-// TraceItem.productId/Folder.productId stay null for those.
+// Each product has its own Design and Development File (documents) and its own
+// design-control / risk records. The trait flags decide which roadmap documents
+// apply by default. Quality Operations records are shared across products.
 
 model Product {
-  id         String      @id @default(uuid())
-  name       String      @unique
-  createdAt  DateTime    @default(now())
-  traceItems TraceItem[]
-  folders    Folder[]
+  timelineEvents TimelineEvent[]
+  id                String   @id @default(uuid())
+  name              String   @unique
+  /// Short prefix used in document numbers, e.g. "LR" -> LR-DDP-001.
+  code              String   @unique
+  description       String?
+  deviceClass       String?
+  hasHardware       Boolean  @default(true)
+  hasElectrical     Boolean  @default(false)
+  hasSoftware       Boolean  @default(false)
+  hasPatientContact Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  traceItems    TraceItem[]
+  folders       Folder[]
+  documents     Document[]
+  applicability Applicability[]
 
   @@map("products")
 }
@@ -221,6 +259,10 @@ model Product {
 // ---------- Trace item identity (class-table-inheritance root) ----------
 
 model TraceItem {
+  vendorEvaluations VendorEvaluation[]
+  vendorContacts    VendorContact[]
+  timelineEvents   TimelineEvent[]
+  recordSources    RecordSource[]
   id               String     @id @default(uuid())
   itemType         ItemType
   humanCode        String     @unique
@@ -240,24 +282,22 @@ model TraceItem {
   productId String?
   product   Product? @relation(fields: [productId], references: [id])
 
-  designPlanVersions         DesignPlanVersion[]
-  userNeedVersions           UserNeedVersion[]
-  designInputVersions        DesignInputVersion[]
-  designOutputVersions       DesignOutputVersion[]
-  riskItemVersions           RiskItemVersion[]
-  riskControlVersions        RiskControlVersion[]
-  verificationTestVersions   VerificationTestVersion[]
-  validationTestVersions     ValidationTestVersion[]
-  controlledDocumentVersions ControlledDocumentVersion[]
-  supplierVersions           SupplierVersion[]
-  supplierAuditVersions      SupplierAuditVersion[]
-  capaVersions               CapaVersion[]
-  nonconformanceVersions     NonconformanceVersion[]
-  complaintVersions          ComplaintVersion[]
-  internalAuditVersions      InternalAuditVersion[]
-  managementReviewVersions   ManagementReviewVersion[]
-  trainingRecordVersions     TrainingRecordVersion[]
-  equipmentVersions          EquipmentVersion[]
+  userNeedVersions         UserNeedVersion[]
+  designInputVersions      DesignInputVersion[]
+  designOutputVersions     DesignOutputVersion[]
+  riskItemVersions         RiskItemVersion[]
+  riskControlVersions      RiskControlVersion[]
+  verificationTestVersions VerificationTestVersion[]
+  validationTestVersions   ValidationTestVersion[]
+  supplierVersions         SupplierVersion[]
+  supplierAuditVersions    SupplierAuditVersion[]
+  capaVersions             CapaVersion[]
+  nonconformanceVersions   NonconformanceVersion[]
+  complaintVersions        ComplaintVersion[]
+  internalAuditVersions    InternalAuditVersion[]
+  managementReviewVersions ManagementReviewVersion[]
+  trainingRecordVersions   TrainingRecordVersion[]
+  equipmentVersions        EquipmentVersion[]
 
   testResults TestResult[]
 
@@ -266,6 +306,7 @@ model TraceItem {
 
   attachments  Attachment[]
   customFields CustomField[]
+  documents    Document[]
 
   @@index([itemType])
   @@index([status])
@@ -307,26 +348,6 @@ model Folder {
 // ---------- Per-type append-only version tables ----------
 // Rows here are never updated or deleted by the application — an edit always
 // inserts a new version and bumps TraceItem.currentVersionNo.
-
-model DesignPlanVersion {
-  id                             String    @id @default(uuid())
-  traceItemId                    String
-  traceItem                      TraceItem @relation(fields: [traceItemId], references: [id])
-  versionNumber                  Int
-  scope                          String
-  designStages                   String
-  reviewScheduleAndMethods       String
-  responsibilitiesAndAuthorities String
-  interfaceManagement            String?
-  transferPlan                   String?
-  targetCompletionDate           DateTime?
-  createdById                    String
-  createdBy                      User      @relation(fields: [createdById], references: [id])
-  createdAt                      DateTime  @default(now())
-
-  @@unique([traceItemId, versionNumber])
-  @@map("design_plan_versions")
-}
 
 model UserNeedVersion {
   id            String    @id @default(uuid())
@@ -443,29 +464,6 @@ model ValidationTestVersion {
 
   @@unique([traceItemId, versionNumber])
   @@map("validation_test_versions")
-}
-
-// Controlled documents: named on the platform, optionally linked to a live
-// Google Doc, with a required PDF snapshot at approval time (see plan §
-// "Important Caveats" — a live Google Doc is not an immutable record).
-model ControlledDocumentVersion {
-  id                String    @id @default(uuid())
-  traceItemId       String
-  traceItem         TraceItem @relation(fields: [traceItemId], references: [id])
-  versionNumber     Int
-  docName           String
-  controlNumber     String
-  revision          String
-  googleDocUrl      String?
-  pdfSnapshotUrl    String?
-  effectiveDate     DateTime?
-  reviewCycleMonths Int?
-  createdById       String
-  createdBy         User      @relation(fields: [createdById], references: [id])
-  createdAt         DateTime  @default(now())
-
-  @@unique([traceItemId, versionNumber])
-  @@map("controlled_document_versions")
 }
 
 model SupplierVersion {
@@ -816,4 +814,323 @@ model ESignature {
   @@index([entityType, entityId])
   @@index([signerId])
   @@map("e_signatures")
+}
+
+// ---------- Controlled documents ----------
+// A document's live text is a Yjs CRDT. The append-only `DocumentUpdate` log is
+// the source of truth: every change is stored with the authenticated user who
+// made it (stamped by the sync server, never by the browser).
+
+enum DocumentStatus {
+  DRAFT
+  IN_REVIEW
+  PENDING_APPROVAL
+  APPROVED
+  OBSOLETE
+}
+
+enum RoundOutcome {
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ReviewVerdict {
+  APPROVED
+  CHANGES_REQUESTED
+}
+
+model Document {
+  timelineEvents TimelineEvent[]
+  recordSources RecordSource[]
+  id             String         @id @default(uuid())
+  /// Human document number, e.g. "LR-DDP-001" or "QMS-SOP-DD-001".
+  code           String         @unique
+  title          String
+  /// Entry in the roadmap catalog (lib/ddf/catalog.ts); "custom" for ad-hoc documents.
+  catalogKey     String
+  /// Null for company-wide procedures and for documents attached to a shared record.
+  productId      String?
+  product        Product?       @relation(fields: [productId], references: [id])
+  /// Set when the document is attached to a record (e.g. a CAPA investigation report).
+  traceItemId    String?
+  traceItem      TraceItem?     @relation(fields: [traceItemId], references: [id])
+  status         DocumentStatus @default(DRAFT)
+  /// 0 = revision A, 1 = B, ... The revision currently being drafted or last approved.
+  revisionNumber Int            @default(0)
+  createdById    String
+  createdBy      User           @relation("DocumentCreatedBy", fields: [createdById], references: [id])
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @default(now())
+
+  updates     DocumentUpdate[]
+  checkpoints DocumentCheckpoint[]
+  rounds      ReviewRound[]
+  comments    Comment[]
+  linksFrom   DocumentLink[] @relation("LinkSource")
+  linksTo     DocumentLink[] @relation("LinkTarget")
+
+  @@index([productId, catalogKey])
+  @@index([status])
+  @@index([traceItemId])
+  @@map("documents")
+}
+
+/// "source traces to target". Removed links are kept, marked with who and when.
+model DocumentLink {
+  id          String    @id @default(uuid())
+  sourceId    String
+  source      Document  @relation("LinkSource", fields: [sourceId], references: [id])
+  targetId    String
+  target      Document  @relation("LinkTarget", fields: [targetId], references: [id])
+  createdById String
+  createdBy   User      @relation("DocumentLinkCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+  removedById String?
+  removedBy   User?     @relation("DocumentLinkRemovedBy", fields: [removedById], references: [id], onDelete: Restrict)
+  removedAt   DateTime?
+
+  @@index([sourceId])
+  @@index([targetId])
+  @@map("document_links")
+}
+
+model DocumentUpdate {
+  id         BigInt   @id @default(autoincrement())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id])
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  data       Bytes
+  createdAt  DateTime @default(now())
+
+  @@index([documentId, id])
+  @@map("document_updates")
+}
+
+/// A named point in history ("Sent to test lab").
+model DocumentCheckpoint {
+  id          String   @id @default(uuid())
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id])
+  updateId    BigInt
+  name        String
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@index([documentId])
+  @@map("document_checkpoints")
+}
+
+/// One submission for review. Freezes the exact content that reviewers and the
+/// final approver sign; an APPROVED round is that revision of the document.
+model ReviewRound {
+  id             String       @id @default(uuid())
+  documentId     String
+  document       Document     @relation(fields: [documentId], references: [id])
+  revisionNumber Int
+  title          String
+  content        Json
+  contentHash    String
+  changeSummary  String
+  submittedById  String
+  submittedBy    User         @relation("RoundSubmittedBy", fields: [submittedById], references: [id])
+  submittedAt    DateTime     @default(now())
+  approverId     String
+  approver       User         @relation("RoundApprover", fields: [approverId], references: [id])
+  outcome        RoundOutcome @default(PENDING)
+  closingComment String?
+  closedAt       DateTime?
+
+  assignments ReviewAssignment[]
+
+  @@index([documentId])
+  @@index([approverId, outcome])
+  @@map("review_rounds")
+}
+
+model ReviewAssignment {
+  id         String         @id @default(uuid())
+  roundId    String
+  round      ReviewRound    @relation(fields: [roundId], references: [id])
+  reviewerId String
+  reviewer   User           @relation(fields: [reviewerId], references: [id])
+  /// Function the reviewer signs for: Engineering, Quality, Regulatory, ...
+  function   String
+  verdict    ReviewVerdict?
+  comment    String?
+  decidedAt  DateTime?
+
+  @@unique([roundId, reviewerId])
+  @@index([reviewerId])
+  @@map("review_assignments")
+}
+
+/// Margin comments. Stored outside the document so reviewers can comment on a
+/// locked document without altering the content being signed.
+model Comment {
+  id           String    @id @default(uuid())
+  documentId   String
+  document     Document  @relation(fields: [documentId], references: [id])
+  parentId     String?
+  parent       Comment?  @relation("CommentReplies", fields: [parentId], references: [id])
+  replies      Comment[] @relation("CommentReplies")
+  authorId     String
+  author       User      @relation("CommentAuthor", fields: [authorId], references: [id])
+  body         String
+  /// Yjs relative positions of the commented range, and the text it covered.
+  anchorFrom   Json?
+  anchorTo     Json?
+  quote        String?
+  createdAt    DateTime  @default(now())
+  resolvedById String?
+  resolvedBy   User?     @relation("CommentResolver", fields: [resolvedById], references: [id])
+  resolvedAt   DateTime?
+
+  @@index([documentId])
+  @@map("comments")
+}
+
+/// Company edits to a starting template. Newest version wins.
+model TemplateVersion {
+  id          String   @id @default(uuid())
+  catalogKey  String
+  content     Json
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@index([catalogKey, createdAt])
+  @@map("template_versions")
+}
+
+/// Images embedded in documents and files uploaded to them. Immutable.
+model Asset {
+  id          String   @id @default(uuid())
+  filename    String
+  mimeType    String
+  size        Int
+  sha256      String
+  data        Bytes
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@map("assets")
+}
+
+/// Per-product decision that a roadmap document does or does not apply,
+/// with the justification an auditor will ask for.
+model Applicability {
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id])
+  catalogKey    String
+  applicable    Boolean
+  justification String
+  setById       String
+  setBy         User     @relation(fields: [setById], references: [id])
+  setAt         DateTime @default(now())
+
+  @@id([productId, catalogKey])
+  @@map("applicability")
+}
+
+/// Which table row of which document a record was built from.
+model RecordSource {
+  id          String    @id @default(uuid())
+  documentId  String
+  document    Document  @relation(fields: [documentId], references: [id])
+  /// The row's ID cell, upper-cased.
+  rowKey      String
+  traceItemId String
+  traceItem   TraceItem @relation(fields: [traceItemId], references: [id])
+  /// Trace links the sync made for this row, so it can remove only its own.
+  linkIds     String[]  @default([])
+  createdAt   DateTime  @default(now())
+
+  @@unique([documentId, rowKey])
+  @@index([traceItemId])
+  @@map("record_sources")
+}
+
+/// A bar or milestone on the timeline. Removed events are hidden, never deleted.
+model TimelineEvent {
+  id            String     @id @default(uuid())
+  /// Null for company-wide events.
+  productId     String?
+  product       Product?   @relation(fields: [productId], references: [id])
+  lane          String
+  title         String
+  notes         String     @default("")
+  startDate     DateTime   @db.Date
+  endDate       DateTime   @db.Date
+  milestone     Boolean    @default(false)
+  progress      Int        @default(0)
+  ownerId       String?
+  owner         User?      @relation(fields: [ownerId], references: [id])
+  documentId    String?
+  document      Document?  @relation(fields: [documentId], references: [id])
+  traceItemId   String?
+  traceItem     TraceItem? @relation(fields: [traceItemId], references: [id])
+  baselineStart DateTime?  @db.Date
+  baselineEnd   DateTime?  @db.Date
+  createdById   String
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  removedAt     DateTime?
+
+  before TimelineDependency[] @relation("DependencyTo")
+  after  TimelineDependency[] @relation("DependencyFrom")
+
+  @@index([productId])
+  @@map("timeline_events")
+}
+
+/// "to" can't start before "from" ends.
+model TimelineDependency {
+  id        String        @id @default(uuid())
+  fromId    String
+  from      TimelineEvent @relation("DependencyFrom", fields: [fromId], references: [id])
+  toId      String
+  to        TimelineEvent @relation("DependencyTo", fields: [toId], references: [id])
+  createdAt DateTime      @default(now())
+  removedAt DateTime?
+
+  @@index([fromId])
+  @@index([toId])
+  @@map("timeline_dependencies")
+}
+
+/// One saved assessment of a supplier; never changed afterwards.
+model VendorEvaluation {
+  id            String    @id @default(uuid())
+  traceItemId   String
+  traceItem     TraceItem @relation(fields: [traceItemId], references: [id])
+  versionNumber Int
+  data          Json
+  createdById   String
+  createdBy     User      @relation(fields: [createdById], references: [id])
+  createdAt     DateTime  @default(now())
+
+  @@unique([traceItemId, versionNumber])
+  @@map("vendor_evaluations")
+}
+
+/// One email, call or meeting with a vendor.
+model VendorContact {
+  id          String    @id @default(uuid())
+  traceItemId String
+  traceItem   TraceItem @relation(fields: [traceItemId], references: [id])
+  date        DateTime  @db.Date
+  method      String
+  summary     String
+  createdById String
+  createdBy   User      @relation(fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+
+  @@index([traceItemId])
+  @@map("vendor_contacts")
 }

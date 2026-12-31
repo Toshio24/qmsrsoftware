@@ -3,6 +3,7 @@ import { db } from "@/lib/server/db";
 import { ItemType, ItemStatus, AuditAction } from "@/generated/prisma/enums";
 import { getItemTypeConfig, deriveTitle } from "@/lib/domain/itemTypes";
 import { writeAuditLog, type Actor } from "@/lib/server/audit";
+import { manualStatusChoices } from "@/lib/domain/statusRules";
 import { createAttachmentInTx } from "./attachments";
 import { createCustomFieldInTx } from "./customFields";
 
@@ -22,7 +23,6 @@ type VersionDelegate = { create: Function; findMany: Function };
  * lib/domain/itemForm.ts) before it gets here.
  */
 const versionDelegateByType: Record<ItemType, (client: DbOrTx) => VersionDelegate> = {
-  DESIGN_PLAN: (client) => client.designPlanVersion,
   USER_NEED: (client) => client.userNeedVersion,
   DESIGN_INPUT: (client) => client.designInputVersion,
   DESIGN_OUTPUT: (client) => client.designOutputVersion,
@@ -30,7 +30,6 @@ const versionDelegateByType: Record<ItemType, (client: DbOrTx) => VersionDelegat
   RISK_CONTROL: (client) => client.riskControlVersion,
   VERIFICATION_TEST: (client) => client.verificationTestVersion,
   VALIDATION_TEST: (client) => client.validationTestVersion,
-  CONTROLLED_DOCUMENT: (client) => client.controlledDocumentVersion,
   SUPPLIER: (client) => client.supplierVersion,
   SUPPLIER_AUDIT: (client) => client.supplierAuditVersion,
   CAPA: (client) => client.capaVersion,
@@ -116,12 +115,16 @@ export async function createItem(
   attachments: { name: string; url: string }[] = [],
   folderId: string | null = null,
   productId: string | null = null,
-  customFields: { label: string; value: string }[] = []
+  customFields: { label: string; value: string }[] = [],
+  /** Anything that must be saved with the record or not at all. */
+  alongside?: (tx: TxClient, traceItemId: string) => Promise<unknown>
 ) {
   const config = getItemTypeConfig(type);
   const title = deriveTitle(config, data);
 
   return db.$transaction(async (tx) => {
+    // One creator at a time, so two people can't be handed the same number.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('item-code'))`;
     let humanCode: string;
     let designInputSlot: { categoryNumber: number; itemNumber: number } | null = null;
 
@@ -168,6 +171,8 @@ export async function createItem(
       await createCustomFieldInTx(tx, traceItem.id, field.label, field.value, actor);
     }
 
+    await alongside?.(tx, traceItem.id);
+
     return traceItem;
   });
 }
@@ -176,12 +181,22 @@ export async function createItemVersion(
   type: ItemType,
   traceItemId: string,
   data: Record<string, unknown>,
-  actor: Actor
+  actor: Actor,
+  /** The version the editor started from, so a newer one is never overwritten. */
+  baseVersionNo: number
 ) {
   const config = getItemTypeConfig(type);
 
   return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT id FROM trace_items WHERE id = ${traceItemId} FOR UPDATE`;
     const traceItem = await tx.traceItem.findUniqueOrThrow({ where: { id: traceItemId } });
+    if (traceItem.itemType !== type) return { error: "Item not found." };
+    if (traceItem.status === ItemStatus.RETIRED) return { error: "This record is retired and can't be edited." };
+    if (traceItem.currentVersionNo !== baseVersionNo) {
+      return {
+        error: `Someone saved version ${traceItem.currentVersionNo} while you were editing. Copy your changes, then reload to edit the latest version.`,
+      };
+    }
     const nextVersionNumber = traceItem.currentVersionNo + 1;
     const title = deriveTitle(config, data);
 
@@ -199,9 +214,16 @@ export async function createItemVersion(
       },
     });
 
-    const updated = await tx.traceItem.update({
+    await tx.traceItem.update({
       where: { id: traceItemId },
-      data: { currentVersionNo: nextVersionNumber, title },
+      data: {
+        currentVersionNo: nextVersionNumber,
+        title,
+        // Signatures belong to the version signed; an edited record needs new ones.
+        ...(["APPROVED", "EFFECTIVE", "REJECTED"].includes(traceItem.status)
+          ? { status: ItemStatus.DRAFT }
+          : {}),
+      },
     });
 
     await writeAuditLog(tx, {
@@ -214,7 +236,7 @@ export async function createItemVersion(
       reasonForChange: `Created version ${nextVersionNumber}`,
     });
 
-    return updated;
+    return { error: undefined };
   });
 }
 
@@ -378,7 +400,9 @@ export async function getItemWithCurrentVersion(type: ItemType, traceItemId: str
  */
 export async function updateItemStatus(traceItemId: string, status: ItemStatus, actor: Actor) {
   return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT id FROM trace_items WHERE id = ${traceItemId} FOR UPDATE`;
     const before = await tx.traceItem.findUniqueOrThrow({ where: { id: traceItemId } });
+    if (!manualStatusChoices(before.status).includes(status)) return before;
 
     // Design Input only: retiring frees its "<categoryNumber>.<itemNumber>"
     // slot for reuse by a later item — the TraceItem itself is kept (never

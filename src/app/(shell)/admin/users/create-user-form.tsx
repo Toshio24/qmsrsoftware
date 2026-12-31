@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { createUserAction, type CreateUserState } from "./actions";
 import { UserRole } from "@/generated/prisma/enums";
+import { ROLE_LABELS } from "@/lib/domain/roles";
 
 const initialState: CreateUserState = {};
 
@@ -12,6 +13,8 @@ export function CreateUserForm() {
   return (
     <form
       action={formAction}
+      // Keeps the other fields when a username is refused.
+      onReset={(e) => e.preventDefault()}
       key={state.success ? "reset" : "form"}
       className="grid max-w-3xl grid-cols-1 gap-3 rounded-lg border border-neutral-200 p-4 sm:grid-cols-2 dark:border-neutral-800"
     >
@@ -23,7 +26,7 @@ export function CreateUserForm() {
           id="username"
           name="username"
           required
-          className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input mt-1 w-full"
         />
       </div>
       <div>
@@ -34,7 +37,7 @@ export function CreateUserForm() {
           id="fullName"
           name="fullName"
           required
-          className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input mt-1 w-full"
         />
       </div>
       <div>
@@ -46,7 +49,7 @@ export function CreateUserForm() {
           name="email"
           type="email"
           required
-          className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input mt-1 w-full"
         />
       </div>
       <div>
@@ -58,11 +61,11 @@ export function CreateUserForm() {
           name="role"
           required
           defaultValue={UserRole.AUTHOR}
-          className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input mt-1 w-full"
         >
           {Object.values(UserRole).map((role) => (
             <option key={role} value={role}>
-              {role}
+              {ROLE_LABELS[role]}
             </option>
           ))}
         </select>
@@ -78,23 +81,23 @@ export function CreateUserForm() {
           required
           minLength={10}
           placeholder="Share this with the user out of band"
-          className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input mt-1 w-full"
         />
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-muted">
           The user will be forced to change this on first login.
         </p>
       </div>
 
-      {state.error && <p className="text-sm text-red-600 sm:col-span-2">{state.error}</p>}
+      {state.error && <p role="alert" className="text-sm text-red-600 sm:col-span-2">{state.error}</p>}
       {state.success && (
-        <p className="text-sm text-green-600 sm:col-span-2">User created.</p>
+        <p className="text-sm text-green-700 dark:text-green-400 sm:col-span-2">User created.</p>
       )}
 
       <div className="sm:col-span-2">
         <button
           type="submit"
           disabled={pending}
-          className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          className="btn btn-primary"
         >
           {pending ? "Creating…" : "Create user"}
         </button>

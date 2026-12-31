@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/server/db";
 import { AuditAction, LinkStatus } from "@/generated/prisma/enums";
 import { writeAuditLog, type Actor, type DbOrTx } from "@/lib/server/audit";
+import { isRetired, unusableReason } from "./usable";
 
 export type AddCustomFieldResult = { success: true } | { success: false; error: string };
 
@@ -43,6 +44,12 @@ export async function addCustomField(
   if (!label.trim()) return { success: false, error: "Label is required." };
   if (!value.trim()) return { success: false, error: "Value is required." };
 
+  if (label.trim().length > 100 || value.trim().length > 2000) {
+    return { success: false, error: "That name or value is too long." };
+  }
+  const unusable = await unusableReason(traceItemId);
+  if (unusable) return { success: false, error: unusable };
+
   await db.$transaction((tx) => createCustomFieldInTx(tx, traceItemId, label, value, actor));
   return { success: true };
 }
@@ -51,10 +58,13 @@ export async function removeCustomField(customFieldId: string, actor: Actor) {
   await db.$transaction(async (tx) => {
     const before = await tx.customField.findUniqueOrThrow({ where: { id: customFieldId } });
 
-    await tx.customField.update({
-      where: { id: customFieldId },
+    if (await isRetired(tx, before.traceItemId)) return;
+
+    const removed = await tx.customField.updateMany({
+      where: { id: customFieldId, status: LinkStatus.ACTIVE },
       data: { status: LinkStatus.REMOVED, removedById: actor.id, removedAt: new Date() },
     });
+    if (removed.count === 0) return;
 
     await writeAuditLog(tx, {
       entityType: "CustomField",

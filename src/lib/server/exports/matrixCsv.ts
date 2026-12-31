@@ -33,5 +33,5 @@ export async function buildMatrixCsv(productId?: string): Promise<string> {
     };
   });
 
-  return stringify(rows, { header: true });
+  return stringify(rows, { header: true, escape_formulas: true, bom: true });
 }

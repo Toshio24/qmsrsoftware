@@ -14,6 +14,7 @@ export async function createFolder(
 ): Promise<FolderResult> {
   const trimmedName = name.trim();
   if (!trimmedName) return { success: false, error: "Folder name is required." };
+  if (trimmedName.length > 100) return { success: false, error: "Keep the folder name under 100 characters." };
 
   if (parentFolderId) {
     const parent = await db.folder.findUnique({ where: { id: parentFolderId } });
@@ -52,8 +53,11 @@ export async function renameFolder(
   const trimmedName = name.trim();
   if (!trimmedName) return { success: false, error: "Folder name is required." };
 
+  if (trimmedName.length > 100) return { success: false, error: "Keep the folder name under 100 characters." };
+
   await db.$transaction(async (tx) => {
     const before = await tx.folder.findUniqueOrThrow({ where: { id: folderId } });
+    if (before.status !== LinkStatus.ACTIVE) return;
     await tx.folder.update({ where: { id: folderId }, data: { name: trimmedName } });
     await writeAuditLog(tx, {
       entityType: "Folder",
@@ -74,6 +78,7 @@ export async function renameFolder(
 export async function deleteFolder(folderId: string, actor: Actor): Promise<FolderResult> {
   await db.$transaction(async (tx) => {
     const folder = await tx.folder.findUniqueOrThrow({ where: { id: folderId } });
+    if (folder.status !== LinkStatus.ACTIVE) return;
 
     await tx.traceItem.updateMany({
       where: { folderId },

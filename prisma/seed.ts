@@ -1,33 +1,34 @@
 import "dotenv/config";
+import crypto from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { hashPassword } from "../src/lib/auth/password";
 
+// Creates the first administrator in an empty database. Nothing else is seeded.
 async function main() {
   const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
   const db = new PrismaClient({ adapter });
 
-  const existing = await db.user.findFirst();
-  if (existing) {
+  if (await db.user.findFirst()) {
     console.log("Users already exist — skipping seed.");
     return;
   }
 
-  const passwordHash = await hashPassword("ChangeMe123!");
+  // Never a fixed default: either yours from ADMIN_PASSWORD or a random one.
+  const password = process.env.ADMIN_PASSWORD || crypto.randomBytes(12).toString("base64url");
   await db.user.create({
     data: {
       username: "admin",
       fullName: "System Administrator",
-      email: "admin@example.com",
+      email: process.env.ADMIN_EMAIL || "admin@example.com",
       role: "ADMIN",
-      passwordHash,
+      passwordHash: await hashPassword(password),
       forcePasswordReset: true,
     },
   });
 
-  console.log(
-    "Seeded initial admin user — username: admin, password: ChangeMe123! (forced to change on first login)"
-  );
+  console.log(`Created administrator "admin" with temporary password: ${password}`);
+  console.log("You will be asked to change it at first sign-in.");
 }
 
 main()

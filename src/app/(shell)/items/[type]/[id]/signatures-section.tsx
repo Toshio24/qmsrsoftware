@@ -1,3 +1,5 @@
+import { formatDateTime } from "@/lib/domain/format";
+import { statusLabel } from "@/lib/domain/statusRules";
 import { getSignaturesForItem } from "@/lib/server/repository/signatures";
 import { ItemStatus, SignatureMeaning, UserRole } from "@/generated/prisma/enums";
 import type { ItemType } from "@/generated/prisma/enums";
@@ -20,11 +22,12 @@ export async function SignaturesSection({
   viewerRole: UserRole;
 }) {
   const signatures = await getSignaturesForItem(itemType, traceItemId);
-  const canSign = SIGNER_ROLES.includes(viewerRole);
+  const inUse = status !== ItemStatus.RETIRED && status !== ItemStatus.OBSOLETE;
+  const canSign = SIGNER_ROLES.includes(viewerRole) && inUse;
 
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
         Signatures & Approval
       </h2>
 
@@ -79,13 +82,13 @@ export async function SignaturesSection({
         </div>
       )}
       {!canSign && (
-        <p className="text-sm text-neutral-500">
-          Only Approvers, QA, and Admins can sign records.
+        <p className="text-sm text-muted">
+          {inUse ? "Only Approvers, QA, and Admins can sign records." : "This record is out of use and can't be signed."}
         </p>
       )}
 
       {signatures.length === 0 ? (
-        <p className="text-sm text-neutral-500">No signatures yet.</p>
+        <p className="text-sm text-muted">No signatures yet.</p>
       ) : (
         <ul className="flex flex-col gap-2">
           {signatures.map((sig) => (
@@ -96,10 +99,10 @@ export async function SignaturesSection({
               <p>
                 <span className="font-medium">{sig.signer.fullName}</span> signed version{" "}
                 {sig.versionNumber ?? "?"} as{" "}
-                <span className="font-medium">{sig.meaning}</span>
+                <span className="font-medium">{statusLabel(sig.meaning)}</span>
               </p>
-              <p className="text-xs text-neutral-500">
-                {sig.signedAt.toLocaleString()} · hash {sig.contentHash.slice(0, 12)}…
+              <p className="text-xs text-muted">
+                {formatDateTime(sig.signedAt)} · hash {sig.contentHash.slice(0, 12)}…
               </p>
             </li>
           ))}

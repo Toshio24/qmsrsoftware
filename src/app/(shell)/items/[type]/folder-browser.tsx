@@ -7,6 +7,8 @@ import { FilePlus, Folder as FolderIcon, FolderPlus, Pencil, Trash2 } from "luci
 import { useActionState } from "react";
 import { cn } from "@/lib/utils";
 import { statusBadgeClasses } from "@/lib/domain/formatField";
+import { statusLabel } from "@/lib/domain/statusRules";
+import { ConfirmButton } from "@/components/confirm-button";
 import { ACCEPTABILITY_BADGE_CLASSES, ACCEPTABILITY_LABEL, type RiskAcceptability } from "@/lib/domain/riskMatrix";
 import {
   createFolderAction,
@@ -52,16 +54,17 @@ function NewFolderForm({
         autoFocus
         required
         placeholder="Folder name"
-        className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+        maxLength={100}
+        className="input"
       />
       <button
         type="submit"
         disabled={pending}
-        className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+        className="btn btn-primary"
       >
         {pending ? "Creating…" : "Create"}
       </button>
-      <button type="button" onClick={onDone} className="text-sm text-neutral-500 hover:underline">
+      <button type="button" onClick={onDone} className="text-sm text-muted hover:underline">
         Cancel
       </button>
       {state.error && <p className="text-sm text-red-600">{state.error}</p>}
@@ -77,7 +80,9 @@ function FolderCard({
   onDragOver,
   onDragLeave,
   onDrop,
+  canWrite,
 }: {
+  canWrite: boolean;
   slug: string;
   currentFolderId: string | null;
   folder: FolderNode;
@@ -104,14 +109,15 @@ function FolderCard({
         <input
           name="name"
           defaultValue={folder.name}
+          maxLength={100}
           autoFocus
           required
-          className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input min-w-0 flex-1"
         />
         <button type="submit" className="text-xs text-neutral-600 hover:underline dark:text-neutral-400">
           Save
         </button>
-        <button type="button" onClick={() => setRenaming(false)} className="text-xs text-neutral-500 hover:underline">
+        <button type="button" onClick={() => setRenaming(false)} className="text-xs text-muted hover:underline">
           Cancel
         </button>
       </form>
@@ -137,12 +143,12 @@ function FolderCard({
         <FolderIcon className="h-4 w-4 shrink-0 text-amber-500" />
         <span className="truncate">{folder.name}</span>
       </Link>
-      <div className="flex shrink-0 items-center gap-1">
+      {canWrite && <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
           onClick={() => setRenaming(true)}
           aria-label={`Rename ${folder.name}`}
-          className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+          className="text-muted hover:text-neutral-700 dark:hover:text-neutral-200"
         >
           <Pencil className="h-3.5 w-3.5" />
         </button>
@@ -154,15 +160,15 @@ function FolderCard({
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="folderId" value={folder.id} />
           <input type="hidden" name="currentFolderId" value={currentFolderId ?? ""} />
-          <button
-            type="submit"
+          <ConfirmButton
+            message={`Delete the folder "${folder.name}"? Its contents move up a level.`}
             aria-label={`Delete ${folder.name}`}
-            className="text-neutral-400 hover:text-red-600"
+            className="text-muted hover:text-red-600"
           >
             <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          </ConfirmButton>
         </form>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -196,6 +202,7 @@ function SortableHeader({
 }
 
 export function FolderBrowser({
+  canWrite,
   slug,
   itemLabel,
   pluralLabel,
@@ -204,14 +211,14 @@ export function FolderBrowser({
   subfolders,
   items,
   allFoldersFlat,
-  linkedColumnLabel,
-  linkedColumnSlug,
   linkedItemsByItemId,
+  missingByItemId,
   showAcceptabilityColumn = false,
   sortColumn = null,
   sortDir = "asc",
   sortHrefs,
 }: {
+  canWrite: boolean;
   slug: string;
   itemLabel: string;
   pluralLabel: string;
@@ -220,11 +227,8 @@ export function FolderBrowser({
   subfolders: FolderNode[];
   items: ItemNode[];
   allFoldersFlat: FlatFolder[];
-  /** e.g. "User Need" — omit to hide the linked-items column entirely. */
-  linkedColumnLabel?: string;
-  /** slug for the linked item type, to build links to it (e.g. "user-needs"). */
-  linkedColumnSlug?: string;
-  linkedItemsByItemId?: Record<string, { id: string; humanCode: string }[]>;
+  linkedItemsByItemId: Record<string, { id: string; humanCode: string; href: string }[]>;
+  missingByItemId: Record<string, string[]>;
   /** Risk Analysis only — shows each item's initial-risk acceptability. */
   showAcceptabilityColumn?: boolean;
   sortColumn?: SortColumn | null;
@@ -293,21 +297,21 @@ export function FolderBrowser({
             );
             return (
               <span key={f.id} className="flex items-center gap-1">
-                <span className="text-neutral-400">/</span>
+                <span className="text-muted">/</span>
                 {crumb}
               </span>
             );
           })}
         </nav>
 
-        <div className="flex items-center gap-2">
+        {canWrite && <div className="flex flex-wrap items-center gap-2">
           <Link
             href={
               currentFolderId
                 ? `/items/${slug}/new?folder=${currentFolderId}`
                 : `/items/${slug}/new`
             }
-            className="inline-flex items-center gap-1.5 rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-neutral-100 dark:text-neutral-900"
+            className="btn btn-primary"
           >
             <FilePlus className="h-4 w-4" />
             New {itemLabel}
@@ -315,12 +319,12 @@ export function FolderBrowser({
           <button
             type="button"
             onClick={() => setShowNewFolder((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700"
+            className="btn btn-secondary"
           >
             <FolderPlus className="h-4 w-4" />
             New folder
           </button>
-        </div>
+        </div>}
       </div>
 
       {showNewFolder && (
@@ -340,6 +344,7 @@ export function FolderBrowser({
               slug={slug}
               currentFolderId={currentFolderId}
               folder={folder}
+              canWrite={canWrite}
               isDragOver={dragOverTarget === folder.id}
               {...dropHandlers(folder.id, folder.id)}
             />
@@ -348,8 +353,9 @@ export function FolderBrowser({
       )}
 
       {items.length === 0 && subfolders.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">
-          No {itemLabel.toLowerCase()} here yet.{" "}
+        <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-muted dark:border-neutral-700">
+          No {itemLabel.toLowerCase()} here yet.
+          {canWrite && <>{" "}
           <Link
             href={
               currentFolderId
@@ -361,11 +367,12 @@ export function FolderBrowser({
             Create one
           </Link>{" "}
           or drag one in from another folder.
+          </>}
         </p>
       ) : items.length > 0 ? (
         <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-neutral-200 bg-neutral-50 text-xs uppercase text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
+            <thead className="border-b border-neutral-200 bg-neutral-50 text-xs uppercase text-muted dark:border-neutral-800 dark:bg-neutral-900">
               <tr>
                 {sortHrefs ? (
                   <SortableHeader
@@ -389,9 +396,8 @@ export function FolderBrowser({
                 ) : (
                   <th className="px-3 py-2">Title</th>
                 )}
-                {linkedColumnLabel && (
-                  <th className="whitespace-nowrap px-3 py-2">{linkedColumnLabel}</th>
-                )}
+                <th className="px-3 py-2">Linked to</th>
+                <th className="px-3 py-2">Missing</th>
                 {showAcceptabilityColumn && (
                   <th className="whitespace-nowrap px-3 py-2">Acceptability</th>
                 )}
@@ -406,17 +412,17 @@ export function FolderBrowser({
                 ) : (
                   <th className="px-3 py-2">Status</th>
                 )}
-                <th className="px-3 py-2">Folder</th>
+                {canWrite && <th className="px-3 py-2">Folder</th>}
               </tr>
             </thead>
             <tbody>
               {items.map((item) => (
                 <tr
                   key={item.id}
-                  draggable
+                  draggable={canWrite}
                   onDragStart={(e) => e.dataTransfer.setData("text/plain", item.id)}
-                  className="cursor-move border-b border-neutral-100 last:border-0 hover:bg-neutral-50 dark:border-neutral-900 dark:hover:bg-neutral-900"
-                  title="Drag onto a folder or breadcrumb to file it"
+                  className={cn(canWrite && "cursor-move", "border-b border-neutral-100 last:border-0 hover:bg-neutral-50 dark:border-neutral-900 dark:hover:bg-neutral-900")}
+                  title={canWrite ? "Drag onto a folder or breadcrumb to file it" : undefined}
                 >
                   <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
                     <Link href={`/items/${slug}/${item.id}`} className="hover:underline">
@@ -424,29 +430,21 @@ export function FolderBrowser({
                     </Link>
                   </td>
                   <td className="px-3 py-2">
-                    <Link href={`/items/${slug}/${item.id}`} className="hover:underline">
+                    <Link href={`/items/${slug}/${item.id}`} className="wrap-anywhere hover:underline">
                       {item.title}
                     </Link>
                   </td>
-                  {linkedColumnLabel && (
-                    <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
-                      {(() => {
-                        const linked = linkedItemsByItemId?.[item.id] ?? [];
-                        if (linked.length === 0) return <span className="text-neutral-400">—</span>;
-                        return linked.map((target, i) => (
-                          <span key={target.id}>
-                            {i > 0 && ", "}
-                            <Link
-                              href={`/items/${linkedColumnSlug}/${target.id}`}
-                              className="hover:underline"
-                            >
-                              {target.humanCode}
-                            </Link>
-                          </span>
-                        ));
-                      })()}
-                    </td>
-                  )}
+                  <td className="px-3 py-2 font-mono text-xs">
+                    {(linkedItemsByItemId[item.id] ?? []).map((target) => (
+                      <Link key={target.id} href={target.href} className="mr-2 inline-block hover:underline">
+                        {target.humanCode}
+                      </Link>
+                    ))}
+                    {!linkedItemsByItemId[item.id] && <span className="text-muted">—</span>}
+                  </td>
+                  <td className="px-3 py-2 text-xs text-red-700 dark:text-red-400">
+                    {missingByItemId[item.id]?.join(", ") ?? <span className="text-muted">—</span>}
+                  </td>
                   {showAcceptabilityColumn && (
                     <td className="whitespace-nowrap px-3 py-2">
                       {item.acceptability ? (
@@ -456,20 +454,21 @@ export function FolderBrowser({
                           {ACCEPTABILITY_LABEL[item.acceptability]}
                         </span>
                       ) : (
-                        <span className="text-xs text-neutral-400">Not yet assessed</span>
+                        <span className="text-xs text-muted">Not yet assessed</span>
                       )}
                     </td>
                   )}
                   <td className="px-3 py-2">
                     <span className={`rounded-full px-2 py-0.5 text-xs ${statusBadgeClasses(item.status)}`}>
-                      {item.status}
+                      {statusLabel(item.status)}
                     </span>
                   </td>
-                  <td className="px-3 py-2">
+                  {canWrite && <td className="px-3 py-2">
                     <select
+                      aria-label={`Folder for ${item.humanCode}`}
                       value={currentFolderId ?? ""}
                       onChange={(e) => moveItem(item.id, e.target.value || null)}
-                      className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                      className="input"
                     >
                       <option value="">— Root / Unfiled —</option>
                       {allFoldersFlat.map((f) => (
@@ -479,7 +478,7 @@ export function FolderBrowser({
                         </option>
                       ))}
                     </select>
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>

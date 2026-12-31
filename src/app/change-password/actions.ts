@@ -1,9 +1,12 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE_NAME } from "@/lib/auth/constants";
+import { lockedMessage, passwordAccepted, passwordRejected, takePasswordAttempt } from "@/lib/server/attempts";
 import { db } from "@/lib/server/db";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
-import { requireUser } from "@/lib/auth/session";
+import { requireSignedIn } from "@/lib/auth/session";
 import { changePasswordSchema } from "@/lib/validation/auth";
 import { writeAuditLog } from "@/lib/server/audit";
 import { AuditAction } from "@/generated/prisma/enums";
@@ -14,7 +17,7 @@ export async function changePasswordAction(
   _prevState: ChangePasswordState,
   formData: FormData
 ): Promise<ChangePasswordState> {
-  const sessionUser = await requireUser();
+  const sessionUser = await requireSignedIn();
 
   const parsed = changePasswordSchema.safeParse({
     currentPassword: formData.get("currentPassword"),
@@ -26,8 +29,14 @@ export async function changePasswordAction(
   }
 
   const user = await db.user.findUniqueOrThrow({ where: { id: sessionUser.id } });
-  const valid = await verifyPassword(user.passwordHash, parsed.data.currentPassword);
-  if (!valid) return { error: "Current password is incorrect." };
+  const attempt = await takePasswordAttempt(user.id);
+  if (!attempt.allowed) return { error: lockedMessage(attempt.minutes) };
+  if (!(await verifyPassword(user.passwordHash, parsed.data.currentPassword))) {
+    await passwordRejected(user.id);
+    return { error: "Current password is incorrect." };
+  }
+  await passwordAccepted(user.id);
+  const sessionId = (await cookies()).get(SESSION_COOKIE_NAME)?.value ?? "";
 
   const passwordHash = await hashPassword(parsed.data.newPassword);
   await db.$transaction(async (tx) => {
@@ -35,6 +44,8 @@ export async function changePasswordAction(
       where: { id: user.id },
       data: { passwordHash, forcePasswordReset: false },
     });
+    // Anyone else signed in as this person has to use the new password.
+    await tx.session.deleteMany({ where: { userId: user.id, id: { not: sessionId } } });
     await writeAuditLog(tx, {
       entityType: "User",
       entityId: user.id,

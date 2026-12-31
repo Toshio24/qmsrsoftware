@@ -20,7 +20,7 @@ export function ChangePasswordForm() {
           type="password"
           autoComplete="current-password"
           required
-          className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input mt-1 w-full"
         />
       </div>
       <div>
@@ -34,7 +34,7 @@ export function ChangePasswordForm() {
           autoComplete="new-password"
           required
           minLength={10}
-          className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input mt-1 w-full"
         />
       </div>
       <div>
@@ -48,7 +48,7 @@ export function ChangePasswordForm() {
           autoComplete="new-password"
           required
           minLength={10}
-          className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input mt-1 w-full"
         />
       </div>
 
@@ -57,7 +57,7 @@ export function ChangePasswordForm() {
       <button
         type="submit"
         disabled={pending}
-        className="mt-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+        className="btn btn-primary mt-2"
       >
         {pending ? "Saving…" : "Change password"}
       </button>

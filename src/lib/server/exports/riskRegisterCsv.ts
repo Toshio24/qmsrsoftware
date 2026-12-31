@@ -25,5 +25,5 @@ export async function buildRiskRegisterCsv(productId?: string): Promise<string> 
     Status: row.status,
   }));
 
-  return stringify(csvRows, { header: true });
+  return stringify(csvRows, { header: true, escape_formulas: true, bom: true });
 }

@@ -3,6 +3,7 @@ import { db } from "@/lib/server/db";
 import { AuditAction, LinkStatus } from "@/generated/prisma/enums";
 import { writeAuditLog, type Actor, type DbOrTx } from "@/lib/server/audit";
 import { normalizeUrl } from "@/lib/domain/url";
+import { isRetired, unusableReason } from "./usable";
 
 export type AddAttachmentResult = { success: true } | { success: false; error: string };
 
@@ -43,6 +44,9 @@ export async function addAttachment(
 ): Promise<AddAttachmentResult> {
   if (!name.trim()) return { success: false, error: "Name is required." };
   if (!normalizeUrl(url)) return { success: false, error: "Link is required." };
+  if (name.trim().length > 200 || url.length > 2000) return { success: false, error: "That name or link is too long." };
+  const unusable = await unusableReason(traceItemId);
+  if (unusable) return { success: false, error: unusable };
 
   await db.$transaction((tx) => createAttachmentInTx(tx, traceItemId, name, url, actor));
   return { success: true };
@@ -52,10 +56,13 @@ export async function removeAttachment(attachmentId: string, actor: Actor) {
   await db.$transaction(async (tx) => {
     const before = await tx.attachment.findUniqueOrThrow({ where: { id: attachmentId } });
 
-    await tx.attachment.update({
-      where: { id: attachmentId },
+    if (await isRetired(tx, before.traceItemId)) return;
+
+    const removed = await tx.attachment.updateMany({
+      where: { id: attachmentId, status: LinkStatus.ACTIVE },
       data: { status: LinkStatus.REMOVED, removedById: actor.id, removedAt: new Date() },
     });
+    if (removed.count === 0) return;
 
     await writeAuditLog(tx, {
       entityType: "Attachment",

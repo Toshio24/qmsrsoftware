@@ -16,18 +16,18 @@ function ExportCard({
   return (
     <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
       <h2 className="text-sm font-semibold">{title}</h2>
-      <p className="mt-1 text-sm text-neutral-500">{description}</p>
+      <p className="mt-1 text-sm text-muted">{description}</p>
       <div className="mt-4 flex gap-2">
         <a
           href={csvHref}
-          className="inline-flex items-center gap-2 rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:border-neutral-400 dark:border-neutral-700 dark:hover:border-neutral-600"
+          className="btn btn-secondary"
         >
           <FileSpreadsheet className="h-4 w-4" />
           Download CSV
         </a>
         <a
           href={pdfHref}
-          className="inline-flex items-center gap-2 rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:border-neutral-400 dark:border-neutral-700 dark:hover:border-neutral-600"
+          className="btn btn-secondary"
         >
           <FileText className="h-4 w-4" />
           Download PDF
@@ -52,9 +52,9 @@ export default async function ExportsPage() {
             </span>
           )}
         </div>
-        <p className="mt-1 text-sm text-neutral-500">
+        <p className="mt-1 text-sm text-muted">
           Every export is itself recorded in the audit log — who generated what, and when.
-          The Design History File and Risk Register are specific to{" "}
+          The Design Development File and Risk Register are specific to{" "}
           {product ? product.name : "the current product"}; the Trace Matrix and Coverage
           Gap Report also include every shared Quality Operations record.
         </p>
@@ -75,8 +75,8 @@ export default async function ExportsPage() {
       />
 
       <ExportCard
-        title="Design History File"
-        description="The Design & Development Plan plus every User Need, Design Input/Output, V&V test, and Controlled Document, with status and version."
+        title="Design Development File"
+        description="Every controlled document and design-control record, with status and revision."
         csvHref="/api/exports/dhf/csv"
         pdfHref="/api/exports/dhf/pdf"
       />

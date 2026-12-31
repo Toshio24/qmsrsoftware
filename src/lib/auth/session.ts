@@ -16,9 +16,10 @@ export type SessionUser = {
   email: string;
   role: UserRole;
   forcePasswordReset: boolean;
+  hasSecurityQuestions: boolean;
 };
 
-async function findValidSession(sessionId: string) {
+async function findValidSession(sessionId: string, touch = true) {
   const session = await db.session.findUnique({
     where: { id: sessionId },
     include: { user: true },
@@ -35,10 +36,14 @@ async function findValidSession(sessionId: string) {
     return null;
   }
 
-  await db.session.update({
-    where: { id: session.id },
-    data: { lastActivityAt: now },
-  });
+  if (touch) {
+    // updateMany: signing out in another tab may have just removed it.
+    const { count } = await db.session.updateMany({
+      where: { id: session.id },
+      data: { lastActivityAt: now },
+    });
+    if (count === 0) return null;
+  }
 
   return session;
 }
@@ -59,7 +64,14 @@ export async function getSession(): Promise<SessionUser | null> {
     email: user.email,
     role: user.role,
     forcePasswordReset: user.forcePasswordReset,
+    hasSecurityQuestions: Boolean(user.securityAnswer1Hash && user.securityAnswer2Hash),
   };
+}
+
+/** Whether the session still stands, without counting as activity. */
+export async function hasSession(): Promise<boolean> {
+  const sessionId = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
+  return Boolean(sessionId && (await findValidSession(sessionId, false)));
 }
 
 export async function createSession(userId: string, ipAddress?: string) {
@@ -89,10 +101,22 @@ export async function destroySession() {
   cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
-/** Redirects to /login if there is no valid session. Use in Server Components/Actions. */
-export async function requireUser(): Promise<SessionUser> {
+/** Signed in, even part way through account setup. Only for the setup pages. */
+export async function requireSignedIn(): Promise<SessionUser> {
   const user = await getSession();
   if (!user) redirect("/login");
+  return user;
+}
+
+/**
+ * Redirects to /login without a valid session, and to account setup while the
+ * password is still the temporary one or no security questions are on file.
+ * Use in Server Components/Actions.
+ */
+export async function requireUser(): Promise<SessionUser> {
+  const user = await requireSignedIn();
+  if (user.forcePasswordReset) redirect("/change-password");
+  if (!user.hasSecurityQuestions) redirect("/security-questions");
   return user;
 }
 
@@ -100,5 +124,12 @@ export async function requireUser(): Promise<SessionUser> {
 export async function requireRole(roles: UserRole[]): Promise<SessionUser> {
   const user = await requireUser();
   if (!roles.includes(user.role)) redirect("/dashboard");
+  return user;
+}
+
+/** For anything that changes data: read-only auditors are turned away. */
+export async function requireWriter(): Promise<SessionUser> {
+  const user = await requireUser();
+  if (user.role === UserRole.AUDITOR_READONLY) redirect("/dashboard");
   return user;
 }

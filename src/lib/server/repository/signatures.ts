@@ -1,7 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import { db } from "@/lib/server/db";
-import { verifyPassword } from "@/lib/auth/password";
+import { verifySigner } from "@/lib/server/signing";
 import { AuditAction, ItemStatus, ItemType, SignatureMeaning } from "@/generated/prisma/enums";
 import { writeAuditLog, type Actor } from "@/lib/server/audit";
 import { getItemWithCurrentVersion, listVersionHistory, toPlainVersionData } from "./items";
@@ -26,12 +26,6 @@ function computeContentHash(data: Record<string, unknown>): string {
   return crypto.createHash("sha256").update(JSON.stringify(sorted)).digest("hex");
 }
 
-async function verifyActorPassword(actorId: string, password: string): Promise<SignResult> {
-  const user = await db.user.findUniqueOrThrow({ where: { id: actorId } });
-  const valid = await verifyPassword(user.passwordHash, password);
-  return valid ? { success: true } : { success: false, error: "Incorrect password." };
-}
-
 /**
  * Signs the item's current version and moves it to `targetStatus`. Requires
  * re-entering the signer's password (checked here, independent of the
@@ -52,7 +46,11 @@ export async function signAndTransition({
   password: string;
   actor: Actor;
 }): Promise<SignResult> {
-  const passwordCheck = await verifyActorPassword(actor.id, password);
+  // What a signature means follows from what it does; the request can't say otherwise.
+  const expected = targetStatus === ItemStatus.REJECTED ? SignatureMeaning.REJECTED : SignatureMeaning.APPROVED;
+  if (meaning !== expected) return { success: false, error: "That signature doesn't match the action." };
+
+  const passwordCheck = await verifySigner(actor, password);
   if (!passwordCheck.success) return passwordCheck;
 
   const result = await getItemWithCurrentVersion(itemType, traceItemId);
@@ -67,21 +65,22 @@ export async function signAndTransition({
     };
   }
 
-  if (
-    itemType === ItemType.CONTROLLED_DOCUMENT &&
-    (targetStatus === ItemStatus.APPROVED || targetStatus === ItemStatus.EFFECTIVE) &&
-    !version.pdfSnapshotUrl
-  ) {
-    return {
-      success: false,
-      error:
-        "A PDF snapshot is required before this document revision can be approved or made effective.",
-    };
+  // Segregation of duties: whoever wrote the version can't approve it.
+  if (version.createdById === actor.id) {
+    return { success: false, error: "You wrote this version, so someone else has to sign it off." };
   }
 
   const contentHash = computeContentHash(toPlainVersionData(version));
 
-  await db.$transaction(async (tx) => {
+  const done = await db.$transaction(async (tx) => {
+    // Only if nothing changed since the signer looked: a signature must never
+    // carry over to text it wasn't given for.
+    const moved = await tx.traceItem.updateMany({
+      where: { id: traceItemId, status: item.status, currentVersionNo: version.versionNumber },
+      data: { status: targetStatus },
+    });
+    if (moved.count === 0) return false;
+
     await tx.eSignature.create({
       data: {
         entityType: itemType,
@@ -93,8 +92,6 @@ export async function signAndTransition({
       },
     });
 
-    await tx.traceItem.update({ where: { id: traceItemId }, data: { status: targetStatus } });
-
     await writeAuditLog(tx, {
       entityType: itemType,
       entityId: traceItemId,
@@ -104,9 +101,12 @@ export async function signAndTransition({
       afterState: { status: targetStatus, meaning, signedVersionId: version.id, contentHash },
       reasonForChange: `Signed version ${version.versionNumber} as ${meaning}`,
     });
+    return true;
   });
 
-  return { success: true };
+  return done
+    ? { success: true }
+    : { success: false, error: "This record changed while you were signing. Reload, review it, then sign." };
 }
 
 /** Records a signature (e.g. a peer review sign-off) without changing status. */
@@ -123,16 +123,27 @@ export async function signOnly({
   password: string;
   actor: Actor;
 }): Promise<SignResult> {
-  const passwordCheck = await verifyActorPassword(actor.id, password);
+  if (meaning !== SignatureMeaning.REVIEWED) return { success: false, error: "That signature doesn't match the action." };
+  const passwordCheck = await verifySigner(actor, password);
   if (!passwordCheck.success) return passwordCheck;
 
   const result = await getItemWithCurrentVersion(itemType, traceItemId);
   if (!result || !result.version) return { success: false, error: "Item not found." };
-  const { version } = result;
+  const { item, version } = result;
+  if (item.status === ItemStatus.RETIRED || item.status === ItemStatus.OBSOLETE) {
+    return { success: false, error: "This record is out of use and can't be signed." };
+  }
+  if (version.createdById === actor.id) {
+    return { success: false, error: "You wrote this version, so someone else has to sign it off." };
+  }
 
   const contentHash = computeContentHash(toPlainVersionData(version));
 
-  await db.$transaction(async (tx) => {
+  const signed = await db.$transaction(async (tx) => {
+    // Locks the record, so two tabs can't both pass the duplicate check.
+    await tx.$executeRaw`SELECT id FROM trace_items WHERE id = ${traceItemId} FOR UPDATE`;
+    if (await tx.eSignature.findFirst({ where: { entityId: version.id, signerId: actor.id, meaning } })) return false;
+
     await tx.eSignature.create({
       data: {
         entityType: itemType,
@@ -152,9 +163,10 @@ export async function signOnly({
       afterState: { meaning, signedVersionId: version.id, contentHash },
       reasonForChange: `Signed version ${version.versionNumber} as ${meaning}`,
     });
+    return true;
   });
 
-  return { success: true };
+  return signed ? { success: true } : { success: false, error: "You have already signed this version." };
 }
 
 export async function getSignaturesForItem(itemType: ItemType, traceItemId: string) {

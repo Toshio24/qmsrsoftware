@@ -1,3 +1,6 @@
+import { formatDateTime } from "@/lib/domain/format";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getItemTypeConfigBySlug } from "@/lib/domain/itemTypes";
 import { listVersionHistory } from "@/lib/server/repository/items";
@@ -19,6 +22,13 @@ export default async function ItemHistoryPage({
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
+      <Link
+        href={`/items/${slug}/${id}`}
+        className="inline-flex w-fit items-center gap-1.5 text-sm text-muted hover:underline"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        Back to the record
+      </Link>
       <h1 className="text-2xl font-semibold">Version history — {config.label}</h1>
 
       {versions.map((version) => (
@@ -29,15 +39,15 @@ export default async function ItemHistoryPage({
           <p className="text-sm font-medium">
             Version {version.versionNumber} — {(version.createdBy as { fullName: string }).fullName}
             {" · "}
-            {version.createdAt.toLocaleString()}
+            {formatDateTime(version.createdAt)}
           </p>
           <dl className="mt-3 flex flex-col gap-2">
             {config.fields.map((field) => (
               <div key={field.key}>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted">
                   {field.label}
                 </dt>
-                <dd className="mt-0.5 whitespace-pre-wrap text-sm">
+                <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm">
                   {formatFieldValue(field, version[field.key])}
                 </dd>
               </div>

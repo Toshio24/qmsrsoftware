@@ -79,30 +79,10 @@ export const linkRules: LinkRule[] = [
     targetTypes: [ItemType.SUPPLIER],
   },
   {
-    linkType: LinkType.TRAINED_ON,
-    label: "trained on",
-    sourceTypes: [ItemType.TRAINING_RECORD],
-    targetTypes: [ItemType.CONTROLLED_DOCUMENT],
-  },
-  {
     linkType: LinkType.USED_EQUIPMENT,
     label: "used equipment",
     sourceTypes: [ItemType.VERIFICATION_TEST, ItemType.VALIDATION_TEST],
     targetTypes: [ItemType.EQUIPMENT],
-  },
-  {
-    linkType: LinkType.GOVERNS,
-    label: "governs",
-    sourceTypes: [ItemType.DESIGN_PLAN],
-    targetTypes: [
-      ItemType.USER_NEED,
-      ItemType.DESIGN_INPUT,
-      ItemType.DESIGN_OUTPUT,
-      ItemType.RISK_ITEM,
-      ItemType.VERIFICATION_TEST,
-      ItemType.VALIDATION_TEST,
-      ItemType.CONTROLLED_DOCUMENT,
-    ],
   },
   {
     linkType: LinkType.REFERENCES,

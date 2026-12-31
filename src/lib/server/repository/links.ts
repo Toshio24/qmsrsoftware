@@ -1,9 +1,10 @@
 import "server-only";
 import { db } from "@/lib/server/db";
-import { AuditAction, ItemType, LinkStatus, LinkType } from "@/generated/prisma/enums";
+import { AuditAction, LinkStatus, LinkType } from "@/generated/prisma/enums";
 import { isValidLink } from "@/lib/domain/linkRules";
 import { isProductScopedType } from "@/lib/domain/itemTypes";
 import { writeAuditLog, type Actor } from "@/lib/server/audit";
+import { unusableReason } from "./usable";
 
 export type AddLinkResult =
   | { success: true }
@@ -37,14 +38,17 @@ export async function addTraceLink(
     return { success: false, error: "These items belong to different products and can't be linked." };
   }
 
-  const existing = await db.traceLink.findFirst({
-    where: { sourceItemId, targetItemId, linkType, status: LinkStatus.ACTIVE },
-  });
-  if (existing) {
-    return { success: false, error: "This link already exists." };
-  }
+  const unusable = (await unusableReason(sourceItemId)) ?? (await unusableReason(targetItemId));
+  if (unusable) return { success: false, error: unusable };
 
-  await db.$transaction(async (tx) => {
+  const added = await db.$transaction(async (tx) => {
+    // So the same link can't be added twice at once.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${sourceItemId}:${targetItemId}:${linkType}`}))`;
+    const existing = await tx.traceLink.findFirst({
+      where: { sourceItemId, targetItemId, linkType, status: LinkStatus.ACTIVE },
+    });
+    if (existing) return false;
+
     const created = await tx.traceLink.create({
       data: { sourceItemId, targetItemId, linkType, createdById: actor.id },
     });
@@ -56,19 +60,21 @@ export async function addTraceLink(
       actor,
       afterState: { sourceItemId, targetItemId, linkType },
     });
+    return true;
   });
 
-  return { success: true };
+  return added ? { success: true } : { success: false, error: "This link already exists." };
 }
 
 export async function removeTraceLink(linkId: string, actor: Actor) {
   await db.$transaction(async (tx) => {
     const before = await tx.traceLink.findUniqueOrThrow({ where: { id: linkId } });
 
-    await tx.traceLink.update({
-      where: { id: linkId },
+    const removed = await tx.traceLink.updateMany({
+      where: { id: linkId, status: LinkStatus.ACTIVE },
       data: { status: LinkStatus.REMOVED, removedById: actor.id, removedAt: new Date() },
     });
+    if (removed.count === 0) return;
 
     await writeAuditLog(tx, {
       entityType: "TraceLink",
@@ -110,33 +116,4 @@ export async function getAllActiveLinks() {
     where: { status: LinkStatus.ACTIVE },
     include: { sourceItem: true, targetItem: true },
   });
-}
-
-/**
- * For a batch of source items, the ACTIVE-linked targets of one specific
- * type (e.g. every linked User Need for a page of Design Inputs) — one
- * query for the whole list, keyed by source item id.
- */
-export async function getLinkedTargetsByType(
-  sourceItemIds: string[],
-  targetType: ItemType
-): Promise<Map<string, { id: string; humanCode: string }[]>> {
-  if (sourceItemIds.length === 0) return new Map();
-
-  const links = await db.traceLink.findMany({
-    where: {
-      sourceItemId: { in: sourceItemIds },
-      status: LinkStatus.ACTIVE,
-      targetItem: { itemType: targetType },
-    },
-    select: { sourceItemId: true, targetItem: { select: { id: true, humanCode: true } } },
-  });
-
-  const result = new Map<string, { id: string; humanCode: string }[]>();
-  for (const link of links) {
-    const bucket = result.get(link.sourceItemId);
-    if (bucket) bucket.push(link.targetItem);
-    else result.set(link.sourceItemId, [link.targetItem]);
-  }
-  return result;
 }

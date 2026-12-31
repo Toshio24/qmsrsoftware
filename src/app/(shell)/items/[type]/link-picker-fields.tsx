@@ -1,5 +1,6 @@
 "use client";
 
+import { statusLabel } from "@/lib/domain/statusRules";
 import { useMemo, useState } from "react";
 import type { FieldConfig } from "@/lib/domain/itemTypes";
 import { formatFieldValue } from "@/lib/domain/formatField";
@@ -55,7 +56,7 @@ export function LinkPickerFields({
   return (
     <div className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
       <p className="text-sm font-medium">Link to another item (optional)</p>
-      <p className="mt-1 text-xs text-neutral-500">
+      <p className="mt-1 text-xs text-muted">
         e.g. link this to the User Need it&rsquo;s derived from. You can also add this — or more
         links — later from the item&rsquo;s page.
       </p>
@@ -65,6 +66,7 @@ export function LinkPickerFields({
           <label className="text-sm font-medium">This item…</label>
           <select
             name="linkType"
+            aria-label="Relationship"
             value={linkType}
             onChange={(e) => {
               setLinkType(e.target.value);
@@ -84,6 +86,7 @@ export function LinkPickerFields({
           <label className="text-sm font-medium">Target item</label>
           <select
             name="targetItemId"
+            aria-label="Target item"
             value={targetItemId}
             onChange={(e) => {
               setTargetItemId(e.target.value);
@@ -94,7 +97,7 @@ export function LinkPickerFields({
             <option value="">— None —</option>
             {targetOptions.map((item) => (
               <option key={item.id} value={item.id}>
-                [{item.typeLabel}] {item.humanCode} — {item.title} ({item.status})
+                [{item.typeLabel}] {item.humanCode} — {item.title} ({statusLabel(item.status)})
               </option>
             ))}
           </select>
@@ -106,7 +109,7 @@ export function LinkPickerFields({
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="text-xs font-medium text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300"
+            className="text-xs font-medium text-muted hover:text-neutral-700 dark:hover:text-neutral-300"
           >
             {expanded ? "▼" : "▶"} Preview {selectedCandidate.humanCode}
           </button>
@@ -114,7 +117,7 @@ export function LinkPickerFields({
             <dl className="mt-2 flex flex-col gap-2 border-t border-neutral-200 pt-2 dark:border-neutral-800">
               {previewFields.map((field) => (
                 <div key={field.key}>
-                  <dt className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-muted">
                     {field.label}
                   </dt>
                   <dd className="mt-0.5 whitespace-pre-wrap text-sm">

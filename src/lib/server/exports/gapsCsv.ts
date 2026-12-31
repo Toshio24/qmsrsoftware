@@ -13,5 +13,5 @@ export async function buildGapsCsv(productId?: string): Promise<string> {
     "Gap Item Codes": gapItems.map((i) => i.humanCode).join("; "),
   }));
 
-  return stringify(rows, { header: true });
+  return stringify(rows, { header: true, escape_formulas: true, bom: true });
 }

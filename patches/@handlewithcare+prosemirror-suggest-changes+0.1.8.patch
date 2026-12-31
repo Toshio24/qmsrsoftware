@@ -1,0 +1,89 @@
+diff --git a/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/commands.js b/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/commands.js
+index c6606e7..34850ff 100644
+--- a/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/commands.js
++++ b/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/commands.js
+@@ -43,15 +43,7 @@ import { getSuggestionMarks } from "./utils.js";
+             const { pos: deletionFrom, deleted } = tr.mapping.mapResult(pos);
+             if (deleted) return false;
+             const deletionTo = findSuggestionMarkEnd(tr.doc.resolve(deletionFrom + child.nodeSize), markTypeToRevert);
+-            // check if the previous and the next text part is a space
+-            // if so, we can delete the whole text part
+-            const prevChar = tr.doc.textBetween(deletionFrom - 1, deletionFrom, "x", "x");
+-            const nextChar = // textBetween is fine with negative positions (??),
+-            // but it errors if passed a position greater than the
+-            // size of the doc
+-            deletionTo <= tr.doc.content.size ? tr.doc.textBetween(deletionTo, deletionTo + 1, "x", "x") : "";
+-            const addedRange = prevChar === " " && nextChar === " " ? 1 : 0;
+-            tr.deleteRange(deletionFrom, deletionTo + addedRange);
++            tr.deleteRange(deletionFrom, deletionTo);
+             return false;
+         }
+         const insertionFrom = tr.mapping.map(pos);
+@@ -193,7 +185,9 @@ export function applySuggestionsToRange(doc, from, to) {
+         const { deletion, insertion } = getSuggestionMarks(state.schema);
+         const tr = state.tr;
+         applySuggestionsToTransform(state.doc, tr, insertion, deletion, suggestionId, from, to);
+-        applyModificationsToTransform(tr.doc, tr, 1, undefined, from, to);
++        
++        // Only this suggestion's formatting changes, including when it has no text.
++        applyModificationsToTransform(tr.doc, tr, 1, suggestionId);
+         if (!tr.steps.length) return false;
+         tr.setMeta(suggestChangesKey, {
+             skip: true
+@@ -249,11 +243,13 @@ export function applySuggestionsToRange(doc, from, to) {
+         const { deletion, insertion } = getSuggestionMarks(state.schema);
+         const tr = state.tr;
+         applySuggestionsToTransform(state.doc, tr, deletion, insertion, suggestionId, from, to);
++        // Only this suggestion's formatting changes, including when it has no text.
++        applyModificationsToTransform(tr.doc, tr, -1, suggestionId);
+         if (!tr.steps.length) return false;
+         tr.setMeta(suggestChangesKey, {
+             skip: true
+         });
+-        applyModificationsToTransform(tr.doc, tr, -1, undefined, from, to);
++        
+         dispatch?.(tr);
+         return true;
+     };
+diff --git a/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/replaceAroundStep.js b/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/replaceAroundStep.js
+index 4b01276..9ad7c29 100644
+--- a/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/replaceAroundStep.js
++++ b/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/replaceAroundStep.js
+@@ -11,7 +11,7 @@ import { applySuggestionsToRange } from "./commands.js";
+  * instead of a deletion + insertion
+  * (https://github.com/handlewithcarecollective/prosemirror-suggest-changes/issues/7)
+  */ function suggestSetNodeMarkup(trackedTransaction, state, doc, step, prevSteps, suggestionId) {
+-    if (step.insert === 1 && step.slice.size === 2 && step.gapTo === step.to - 1 && step.gapFrom === step.from + 1 && step.structure) {
++    if (step.insert === 1 && step.slice.size === 2 && step.gapTo === step.to - 1 && step.gapFrom === step.from + 1 && step.structure && doc.nodeAt(step.from)?.type === step.slice.content.firstChild?.type) {
+         const { modification } = getSuggestionMarks(state.schema);
+         const newNode = step.slice.content.firstChild;
+         let from = rebasePos(step.from, prevSteps, trackedTransaction.steps);
+diff --git a/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/replaceStep.js b/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/replaceStep.js
+index 384c02d..25b05d6 100644
+--- a/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/replaceStep.js
++++ b/node_modules/@handlewithcare/prosemirror-suggest-changes/dist/replaceStep.js
+@@ -36,17 +36,21 @@ import { getSuggestionMarks } from "./utils.js";
+     // Check for insertion and deletion marks directly
+     // adjacent to this step's boundaries. If they exist,
+     // we'll use their ids, rather than producing a new one
++    const author = (id)=>String(id).split(":")[0];
++    const sameAuthor = (mark)=>(mark.type === deletion || mark.type === insertion) && author(mark.attrs["id"]) === author(suggestionId);
+     const nodeBefore = doc.resolve(step.from).nodeBefore;
+-    const markBefore = nodeBefore?.marks.find((mark)=>mark.type === deletion || mark.type === insertion) ?? null;
++    const markBefore = nodeBefore?.marks.find(sameAuthor) ?? null;
+     const nodeAfter = doc.resolve(step.to).nodeAfter;
+-    const markAfter = nodeAfter?.marks.find((mark)=>mark.type === deletion || mark.type === insertion) ?? null;
++    const markAfter = nodeAfter?.marks.find(sameAuthor) ?? null;
+     const markId = markBefore?.attrs["id"] ?? markAfter?.attrs["id"] ?? suggestionId;
+     const insertedRanges = [];
+     // Rebase this step's boundaries onto the newest doc
+     let stepFrom = rebasePos(step.from, prevSteps, trackedTransaction.steps);
+     let stepTo = rebasePos(step.to, prevSteps, trackedTransaction.steps);
+     if (state.selection.empty && stepFrom !== stepTo) {
+-        trackedTransaction.setSelection(TextSelection.near(trackedTransaction.doc.resolve(stepFrom)));
++        // Forward delete must move past what it struck, or it hits it again.
++        const forward = step.slice.size === 0 && state.selection.from === step.from;
++        trackedTransaction.setSelection(TextSelection.near(trackedTransaction.doc.resolve(forward ? stepTo : stepFrom)));
+     }
+     // Make a list of any existing insertions that fall within the
+     // range that this step is trying to delete. These will be actually

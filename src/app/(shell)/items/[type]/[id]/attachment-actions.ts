@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth/session";
+import { requireWriter } from "@/lib/auth/session";
 import { addAttachment, removeAttachment } from "@/lib/server/repository/attachments";
 
 export type AddAttachmentFormState = { error?: string; success?: boolean };
@@ -12,7 +12,7 @@ export async function addAttachmentAction(
   _prevState: AddAttachmentFormState,
   formData: FormData
 ): Promise<AddAttachmentFormState> {
-  const user = await requireUser();
+  const user = await requireWriter();
   const name = (formData.get("name") as string) ?? "";
   const url = (formData.get("url") as string) ?? "";
 
@@ -24,7 +24,7 @@ export async function addAttachmentAction(
 }
 
 export async function removeAttachmentAction(formData: FormData) {
-  const user = await requireUser();
+  const user = await requireWriter();
   const attachmentId = formData.get("attachmentId") as string;
   const slug = formData.get("slug") as string;
   const traceItemId = formData.get("traceItemId") as string;

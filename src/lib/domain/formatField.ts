@@ -15,7 +15,7 @@ export function formatFieldValue(field: FieldConfig, value: unknown): string {
       return value ? "Yes" : "No";
     case "date": {
       const d = value instanceof Date ? value : new Date(value as string);
-      return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString();
+      return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-US", { timeZone: "UTC", dateStyle: "medium" });
     }
     case "textarea": {
       // These store rich HTML now (see richText.ts) — this helper is used
@@ -43,7 +43,7 @@ export function statusBadgeClasses(status: string): string {
       return "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300";
     case "RETIRED":
     case "OBSOLETE":
-      return "bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500";
+      return "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400";
     default:
       return "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300";
   }

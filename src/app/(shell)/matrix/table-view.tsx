@@ -1,3 +1,4 @@
+import { statusLabel } from "@/lib/domain/statusRules";
 import Link from "next/link";
 import { getItemTypeConfig } from "@/lib/domain/itemTypes";
 import { statusBadgeClasses } from "@/lib/domain/formatField";
@@ -37,7 +38,7 @@ export function TableView({
 
   if (items.length === 0) {
     return (
-      <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">
+      <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-muted dark:border-neutral-700">
         No items match this filter yet.
       </p>
     );
@@ -46,7 +47,7 @@ export function TableView({
   return (
     <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
       <table className="w-full text-left text-sm">
-        <thead className="border-b border-neutral-200 bg-neutral-50 text-xs uppercase text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
+        <thead className="border-b border-neutral-200 bg-neutral-50 text-xs uppercase text-muted dark:border-neutral-800 dark:bg-neutral-900">
           <tr>
             <th className="px-3 py-2">Code</th>
             <th className="px-3 py-2">Type</th>
@@ -75,20 +76,20 @@ export function TableView({
                     {item.humanCode}
                   </Link>
                 </td>
-                <td className="px-3 py-2 text-neutral-500">{config.label}</td>
-                <td className="px-3 py-2">
+                <td className="px-3 py-2 text-muted">{config.label}</td>
+                <td className="wrap-anywhere px-3 py-2">
                   <Link href={`/items/${config.slug}/${item.id}`} className="hover:underline">
                     {item.title}
                   </Link>
                 </td>
                 <td className="px-3 py-2">
                   <span className={`rounded-full px-2 py-0.5 text-xs ${statusBadgeClasses(item.status)}`}>
-                    {item.status}
+                    {statusLabel(item.status)}
                   </span>
                 </td>
                 <td className="px-3 py-2">
                   {itemLinks.length === 0 ? (
-                    <span className="text-xs text-neutral-400">No links</span>
+                    <span className="text-xs text-muted">No links</span>
                   ) : (
                     <div className="flex flex-wrap gap-1">
                       {itemLinks.map((l, i) => {
@@ -98,10 +99,10 @@ export function TableView({
                             key={i}
                             href={`/items/${otherConfig.slug}/${l.other.id}`}
                             className="rounded-full border border-neutral-200 px-2 py-0.5 text-xs text-neutral-600 hover:border-neutral-400 dark:border-neutral-700 dark:text-neutral-400"
-                            title={`${l.linkType} ${l.other.humanCode} (${l.other.status})`}
+                            title={`${statusLabel(l.linkType)} ${l.other.humanCode} (${statusLabel(l.other.status)})`}
                           >
-                            {l.direction === "out" ? "→" : "←"} {l.linkType} {l.other.humanCode}{" "}
-                            <span className="text-neutral-400">({l.other.status})</span>
+                            {l.direction === "out" ? "→" : "←"} {statusLabel(l.linkType)} {l.other.humanCode}{" "}
+                            <span className="text-muted">({statusLabel(l.other.status)})</span>
                           </Link>
                         );
                       })}
@@ -111,7 +112,7 @@ export function TableView({
                 <td className="px-3 py-2">
                   <Link
                     href={`/matrix?view=table&focus=${item.id}`}
-                    className="text-xs text-neutral-500 underline-offset-2 hover:underline"
+                    className="text-xs text-muted underline-offset-2 hover:underline"
                   >
                     Focus
                   </Link>

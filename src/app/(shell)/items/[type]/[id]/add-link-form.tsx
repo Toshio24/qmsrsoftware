@@ -1,5 +1,6 @@
 "use client";
 
+import { statusLabel } from "@/lib/domain/statusRules";
 import { useActionState, useMemo, useState } from "react";
 import type { AddLinkFormState } from "./link-actions";
 
@@ -33,7 +34,7 @@ export function AddLinkForm({
 
   if (rules.length === 0) {
     return (
-      <p className="text-sm text-neutral-500">
+      <p className="text-sm text-muted">
         No outgoing relationship types are defined starting from this item type.
       </p>
     );
@@ -45,9 +46,10 @@ export function AddLinkForm({
         <label className="text-sm font-medium">This item…</label>
         <select
           name="linkType"
+            aria-label="Relationship"
           value={linkType}
           onChange={(e) => setLinkType(e.target.value)}
-          className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input mt-1 w-full"
         >
           {rules.map((r) => (
             <option key={r.linkType} value={r.linkType}>
@@ -60,13 +62,14 @@ export function AddLinkForm({
         <label className="text-sm font-medium">Target item</label>
         <select
           name="targetItemId"
+            aria-label="Target item"
           defaultValue=""
-          className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="input mt-1 w-full"
         >
           <option value="">— None —</option>
           {targetOptions.map((item) => (
             <option key={item.id} value={item.id}>
-              [{item.typeLabel}] {item.humanCode} — {item.title} ({item.status})
+              [{item.typeLabel}] {item.humanCode} — {item.title} ({statusLabel(item.status)})
             </option>
           ))}
         </select>
@@ -74,7 +77,7 @@ export function AddLinkForm({
       <button
         type="submit"
         disabled={pending}
-        className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+        className="btn btn-primary"
       >
         {pending ? "Linking…" : "Add link"}
       </button>

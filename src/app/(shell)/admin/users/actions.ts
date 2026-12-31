@@ -29,43 +29,68 @@ export async function createUserAction(
 
   const existing = await db.user.findFirst({
     where: {
-      OR: [{ username: parsed.data.username }, { email: parsed.data.email }],
+      OR: [
+        { username: { equals: parsed.data.username, mode: "insensitive" } },
+        { email: { equals: parsed.data.email, mode: "insensitive" } },
+      ],
     },
   });
   if (existing) return { error: "Username or email already in use." };
 
   const passwordHash = await hashPassword(parsed.data.temporaryPassword);
-  await db.$transaction(async (tx) => {
-    const created = await tx.user.create({
-      data: {
-        username: parsed.data.username,
-        fullName: parsed.data.fullName,
-        email: parsed.data.email,
-        role: parsed.data.role,
-        passwordHash,
-        forcePasswordReset: true,
-      },
+  try {
+    await db.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          username: parsed.data.username,
+          fullName: parsed.data.fullName,
+          email: parsed.data.email,
+          role: parsed.data.role,
+          passwordHash,
+          forcePasswordReset: true,
+        },
+      });
+      await writeAuditLog(tx, {
+        entityType: "User",
+        entityId: created.id,
+        action: AuditAction.CREATE,
+        actor: admin,
+        afterState: { username: created.username, role: created.role },
+      });
     });
-    await writeAuditLog(tx, {
-      entityType: "User",
-      entityId: created.id,
-      action: AuditAction.CREATE,
-      actor: admin,
-      afterState: { username: created.username, role: created.role },
-    });
-  });
+  } catch (err) {
+    // Two people adding the same account at the same moment.
+    if ((err as { code?: string }).code === "P2002") return { error: "Username or email already in use." };
+    throw err;
+  }
 
   revalidatePath("/admin/users");
   return { success: true };
 }
 
+type Tx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
+
+/**
+ * Admin changes run one at a time, and only for someone who is still an
+ * administrator, so two admins can't disable each other at the same moment.
+ */
+async function keepAnAdministrator(tx: Tx, actingId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('administrators'))`;
+  await tx.user.findFirstOrThrow({ where: { id: actingId, isActive: true, role: UserRole.ADMIN } });
+}
+
 export async function toggleUserActiveAction(formData: FormData) {
   const admin = await requireRole([UserRole.ADMIN]);
   const userId = formData.get("userId") as string;
+  // Never your own account, so there is always an administrator left.
+  if (userId === admin.id) return;
 
   await db.$transaction(async (tx) => {
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+    await keepAnAdministrator(tx, admin.id);
     await tx.user.update({ where: { id: userId }, data: { isActive: !user.isActive } });
+    // Turning an account off ends its sessions for good.
+    if (user.isActive) await tx.session.deleteMany({ where: { userId } });
     await writeAuditLog(tx, {
       entityType: "User",
       entityId: userId,
@@ -83,10 +108,11 @@ export async function updateUserRoleAction(formData: FormData) {
   const admin = await requireRole([UserRole.ADMIN]);
   const userId = formData.get("userId") as string;
   const role = formData.get("role") as string;
-  if (!Object.values(UserRole).includes(role as UserRole)) return;
+  if (!Object.values(UserRole).includes(role as UserRole) || userId === admin.id) return;
 
   await db.$transaction(async (tx) => {
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+    await keepAnAdministrator(tx, admin.id);
     await tx.user.update({ where: { id: userId }, data: { role: role as UserRole } });
     await writeAuditLog(tx, {
       entityType: "User",
@@ -101,23 +127,38 @@ export async function updateUserRoleAction(formData: FormData) {
   revalidatePath("/admin/users");
 }
 
-export async function forcePasswordResetAction(formData: FormData) {
+export type ResetPasswordState = { error?: string; success?: boolean };
+
+/** Sets a temporary password, which must be changed at the next sign-in. */
+export async function resetPasswordAction(
+  _prevState: ResetPasswordState,
+  formData: FormData
+): Promise<ResetPasswordState> {
   const admin = await requireRole([UserRole.ADMIN]);
   const userId = formData.get("userId") as string;
+  const parsed = createUserSchema.shape.temporaryPassword.safeParse(formData.get("temporaryPassword"));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid password." };
+  if (userId === admin.id) return { error: "Change your own password from the change password page." };
 
+  const passwordHash = await hashPassword(parsed.data);
   await db.$transaction(async (tx) => {
-    await tx.user.update({ where: { id: userId }, data: { forcePasswordReset: true } });
+    await tx.user.update({
+      where: { id: userId },
+      data: { passwordHash, forcePasswordReset: true, failedLoginCount: 0, lockedUntil: null, recoveryAttempts: 0 },
+    });
+    await tx.session.deleteMany({ where: { userId } });
     await writeAuditLog(tx, {
       entityType: "User",
       entityId: userId,
-      action: AuditAction.UPDATE,
+      action: AuditAction.PASSWORD_CHANGE,
       actor: admin,
       afterState: { forcePasswordReset: true },
-      reasonForChange: "Admin forced password reset",
+      reasonForChange: "Administrator set a temporary password",
     });
   });
 
   revalidatePath("/admin/users");
+  return { success: true };
 }
 
 export type DeleteUserState = { error?: string };
@@ -173,7 +214,7 @@ export async function unlockAccountAction(formData: FormData) {
   await db.$transaction(async (tx) => {
     await tx.user.update({
       where: { id: userId },
-      data: { lockedUntil: null, failedLoginCount: 0 },
+      data: { lockedUntil: null, failedLoginCount: 0, recoveryAttempts: 0 },
     });
     await writeAuditLog(tx, {
       entityType: "User",
@@ -182,6 +223,35 @@ export async function unlockAccountAction(formData: FormData) {
       actor: admin,
       afterState: { lockedUntil: null, failedLoginCount: 0 },
       reasonForChange: "Admin unlocked account",
+    });
+  });
+
+  revalidatePath("/admin/users");
+}
+
+/** For forgotten or exposed answers: they choose new ones at their next page. */
+export async function resetSecurityQuestionsAction(formData: FormData) {
+  const admin = await requireRole([UserRole.ADMIN]);
+  const userId = formData.get("userId") as string;
+  if (userId === admin.id) return;
+
+  await db.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        securityQuestion1: null,
+        securityAnswer1Hash: null,
+        securityQuestion2: null,
+        securityAnswer2Hash: null,
+        recoveryAttempts: 0,
+      },
+    });
+    await writeAuditLog(tx, {
+      entityType: "User",
+      entityId: userId,
+      action: AuditAction.UPDATE,
+      actor: admin,
+      reasonForChange: "Administrator cleared security questions",
     });
   });
 

@@ -14,8 +14,8 @@ export default async function MatrixGapsPage() {
 
   return (
     <div className="flex max-w-4xl flex-col gap-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-semibold">Coverage Gaps</h1>
             {product && (
@@ -24,9 +24,9 @@ export default async function MatrixGapsPage() {
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm text-neutral-500">
+          <p className="mt-1 text-sm text-muted">
             Classic design-control checks — an item is &ldquo;covered&rdquo; if at least one
-            active trace link of the required type points at it.{" "}
+            active trace link of the required type points at it from a record still in use.{" "}
             <Link href="/matrix" className="underline-offset-2 hover:underline">
               Back to matrix
             </Link>
@@ -34,7 +34,7 @@ export default async function MatrixGapsPage() {
         </div>
         <Link
           href="/exports"
-          className="shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700"
+          className="input shrink-0"
         >
           Export report
         </Link>
@@ -60,23 +60,23 @@ export default async function MatrixGapsPage() {
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">{rule.label}</h2>
-              <span className="text-sm font-medium tabular-nums text-neutral-500">
+              <span className="text-sm font-medium tabular-nums text-muted">
                 {total - gapItems.length}/{total}
               </span>
             </div>
             <CoverageMeter percent={pctCovered} className="mt-2" />
 
             {total === 0 ? (
-              <p className="mt-2 text-sm text-neutral-500">No {config.pluralLabel.toLowerCase()} yet.</p>
+              <p className="mt-2 text-sm text-muted">No {config.pluralLabel.toLowerCase()} yet.</p>
             ) : gapItems.length === 0 ? (
-              <p className="mt-2 text-sm text-neutral-500">All {config.pluralLabel.toLowerCase()} covered.</p>
+              <p className="mt-2 text-sm text-muted">All {config.pluralLabel.toLowerCase()} covered.</p>
             ) : (
               <ul className="mt-2 flex flex-col gap-1">
                 {gapItems.map((item) => (
-                  <li key={item.id} className="text-sm">
+                  <li key={item.id} className="text-sm break-words">
                     <Link
                       href={`/items/${config.slug}/${item.id}`}
-                      className="font-mono text-xs text-neutral-500 hover:underline"
+                      className="font-mono text-xs text-muted hover:underline"
                     >
                       {item.humanCode}
                     </Link>{" "}

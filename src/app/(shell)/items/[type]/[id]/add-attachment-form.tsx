@@ -24,7 +24,7 @@ export function AddAttachmentForm({
         <input
           name="name"
           required
-          placeholder="e.g. Quality Manual (Google Doc)"
+          placeholder="e.g. Test fixture drawing"
           className={inputClass}
         />
       </div>
@@ -35,7 +35,7 @@ export function AddAttachmentForm({
       <button
         type="submit"
         disabled={pending}
-        className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+        className="btn btn-primary"
       >
         {pending ? "Adding…" : "Add attachment"}
       </button>

@@ -17,7 +17,7 @@ export function CoverageMeter({ percent, className }: { percent: number; classNa
           style={{ width: `${clamped}%` }}
         />
       </div>
-      <span className="w-10 shrink-0 text-right text-xs font-medium tabular-nums text-neutral-500">
+      <span className="w-10 shrink-0 text-right text-xs font-medium tabular-nums text-muted">
         {clamped}%
       </span>
     </div>

@@ -5,11 +5,15 @@ import { UserRole } from "@/generated/prisma/enums";
 import { CreateUserForm } from "./create-user-form";
 import { RoleSelectForm } from "./role-select-form";
 import { DeleteUserForm } from "./delete-user-form";
+import { ResetPasswordForm } from "./reset-password-form";
 import {
-  forcePasswordResetAction,
   toggleUserActiveAction,
   unlockAccountAction,
+  resetSecurityQuestionsAction,
 } from "./actions";
+import { ConfirmButton } from "@/components/confirm-button";
+import { formatDate, formatDateTime } from "@/lib/domain/format";
+import { RECOVERY_ATTEMPT_LIMIT } from "@/lib/domain/securityQuestions";
 
 export default async function AdminUsersPage({
   searchParams,
@@ -29,7 +33,7 @@ export default async function AdminUsersPage({
       <div>
         <h1 className="text-2xl font-semibold">Users</h1>
         <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-          Create accounts, assign roles, force password resets, and unlock accounts
+          Create accounts, assign roles, reset forgotten passwords and unlock accounts
           after too many failed logins.
         </p>
       </div>
@@ -51,7 +55,7 @@ export default async function AdminUsersPage({
 
       <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-neutral-200 bg-neutral-50 text-xs uppercase text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900">
+          <thead className="border-b border-neutral-200 bg-neutral-50 text-xs uppercase text-muted dark:border-neutral-800 dark:bg-neutral-900">
             <tr>
               <th className="px-3 py-2">Username</th>
               <th className="px-3 py-2">Full name</th>
@@ -64,6 +68,8 @@ export default async function AdminUsersPage({
           <tbody>
             {users.map((user) => {
               const isLocked = !!user.lockedUntil && user.lockedUntil > new Date();
+              const hasQuestions = !!user.securityAnswer1Hash;
+              const questionsBlocked = user.recoveryAttempts >= RECOVERY_ATTEMPT_LIMIT;
               return (
                 <tr
                   key={user.id}
@@ -71,7 +77,7 @@ export default async function AdminUsersPage({
                 >
                   <td className="px-3 py-2 font-medium">{user.username}</td>
                   <td className="px-3 py-2">{user.fullName}</td>
-                  <td className="px-3 py-2 text-neutral-500">{user.email}</td>
+                  <td className="px-3 py-2 text-muted">{user.email}</td>
                   <td className="px-3 py-2">
                     <RoleSelectForm
                       userId={user.id}
@@ -84,49 +90,63 @@ export default async function AdminUsersPage({
                       <span
                         className={
                           user.isActive
-                            ? "text-xs text-green-600"
-                            : "text-xs text-neutral-400"
+                            ? "text-xs text-green-700 dark:text-green-400"
+                            : "text-xs text-muted"
                         }
                       >
                         {user.isActive ? "Active" : "Deactivated"}
                       </span>
                       {isLocked && (
-                        <span className="text-xs text-red-600">Locked</span>
+                        <span className="whitespace-nowrap text-xs font-medium text-red-700 dark:text-red-400">
+                          Locked until {formatDateTime(user.lockedUntil!)}
+                        </span>
+                      )}
+                      {questionsBlocked && (
+                        <span className="text-xs text-red-700 dark:text-red-400">Security answers failed too often</span>
+                      )}
+                      {!hasQuestions && <span className="text-xs text-muted">No security questions yet</span>}
+                      {user.recoveredAt && (
+                        <span className="text-xs text-muted">
+                          Used security questions {formatDate(user.recoveredAt)}
+                        </span>
                       )}
                       {user.forcePasswordReset && (
-                        <span className="text-xs text-amber-600">
+                        <span className="text-xs text-amber-700 dark:text-amber-400">
                           Password reset pending
                         </span>
                       )}
                     </div>
                   </td>
                   <td className="px-3 py-2">
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex min-w-60 flex-wrap items-center gap-1">
                       <form action={toggleUserActiveAction}>
                         <input type="hidden" name="userId" value={user.id} />
                         <button
                           type="submit"
                           disabled={user.id === currentUser.id}
-                          className="text-xs text-neutral-600 underline-offset-2 hover:underline disabled:opacity-40 dark:text-neutral-400"
+                          className="btn btn-ghost btn-sm"
                         >
                           {user.isActive ? "Deactivate" : "Reactivate"}
                         </button>
                       </form>
-                      <form action={forcePasswordResetAction}>
-                        <input type="hidden" name="userId" value={user.id} />
-                        <button
-                          type="submit"
-                          className="text-xs text-neutral-600 underline-offset-2 hover:underline dark:text-neutral-400"
-                        >
-                          Force reset
-                        </button>
-                      </form>
-                      {isLocked && (
+                      {user.id !== currentUser.id && <ResetPasswordForm userId={user.id} username={user.username} />}
+                      {hasQuestions && user.id !== currentUser.id && (
+                        <form action={resetSecurityQuestionsAction}>
+                          <input type="hidden" name="userId" value={user.id} />
+                          <ConfirmButton
+                            message={`Clear ${user.fullName}'s security questions? They will choose new ones next time.`}
+                            className="btn btn-ghost btn-sm"
+                          >
+                            Reset questions
+                          </ConfirmButton>
+                        </form>
+                      )}
+                      {(isLocked || questionsBlocked) && (
                         <form action={unlockAccountAction}>
                           <input type="hidden" name="userId" value={user.id} />
                           <button
                             type="submit"
-                            className="text-xs text-neutral-600 underline-offset-2 hover:underline dark:text-neutral-400"
+                            className="btn btn-primary btn-sm"
                           >
                             Unlock
                           </button>

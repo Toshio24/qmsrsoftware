@@ -5,7 +5,7 @@ export function LogoutButton() {
     <form action={logoutAction}>
       <button
         type="submit"
-        className="text-sm text-neutral-500 underline-offset-2 hover:underline"
+        className="text-sm text-muted underline-offset-2 hover:underline"
       >
         Log out
       </button>

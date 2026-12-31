@@ -9,7 +9,7 @@ import {
   getDistinctFieldValues,
   listItemSummaries,
 } from "@/lib/server/repository/items";
-import { requireUser } from "@/lib/auth/session";
+import { requireWriter } from "@/lib/auth/session";
 import { getCurrentProduct } from "@/lib/auth/currentProduct";
 import { isProductScopedType } from "@/lib/domain/itemTypes";
 import { ItemForm } from "../item-form";
@@ -23,7 +23,7 @@ export default async function NewItemPage({
   params: Promise<{ type: string }>;
   searchParams: Promise<{ folder?: string }>;
 }) {
-  await requireUser();
+  await requireWriter();
   const { type: slug } = await params;
   const config = getItemTypeConfigBySlug(slug);
   if (!config) notFound();
@@ -90,7 +90,7 @@ export default async function NewItemPage({
     <div className="flex flex-col gap-4">
       <Link
         href={backHref}
-        className="inline-flex w-fit items-center gap-1.5 text-sm text-neutral-500 hover:text-neutral-700 hover:underline dark:hover:text-neutral-300"
+        className="inline-flex w-fit items-center gap-1.5 text-sm text-muted hover:text-neutral-700 hover:underline dark:hover:text-neutral-300"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         Back to {config.pluralLabel}
@@ -105,7 +105,7 @@ export default async function NewItemPage({
           )}
         </div>
         {folderPath.length > 0 && (
-          <p className="mt-1 text-sm text-neutral-500">
+          <p className="mt-1 text-sm text-muted">
             Will be created in{" "}
             <Link href={`/items/${config.slug}?folder=${folderId}`} className="hover:underline">
               {folderPath.map((f) => f.name).join(" / ")}

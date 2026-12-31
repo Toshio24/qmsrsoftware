@@ -1,6 +1,22 @@
 import { z } from "zod";
 import { computedFieldResolvers, type FieldConfig, type ItemTypeConfig } from "./itemTypes";
 import { normalizeUrl } from "./url";
+import { sanitizeHtml, looksLikeHtml, stripHtmlToText } from "./richText";
+
+/** An optional input that may be left blank. Unlike a union, it keeps the
+ * specific message when what was typed is wrong. */
+function blankOr<T>(schema: z.ZodType<T>, convert: (value: string) => unknown) {
+  return z
+    .string()
+    .transform((value, ctx) => {
+      if (value === "") return "" as const;
+      const result = schema.safeParse(convert(value));
+      if (result.success) return result.data;
+      ctx.addIssue({ code: "custom", message: result.error.issues[0]!.message });
+      return z.NEVER;
+    })
+    .optional();
+}
 
 function zodForField(field: FieldConfig): z.ZodTypeAny {
   switch (field.kind) {
@@ -12,22 +28,39 @@ function zodForField(field: FieldConfig): z.ZodTypeAny {
     }
     case "text":
     case "textarea":
-    case "select":
+    case "select": {
+      const max = field.kind === "textarea" ? 100_000 : 500;
+      let base: z.ZodType<string> = z
+        .string()
+        .max(max, `${field.label} is too long.`)
+        .transform((v) => (looksLikeHtml(v) ? sanitizeHtml(v) : v.trim()));
+      const filled = (v: string) => stripHtmlToText(v).trim().length > 0;
+      if (field.options) {
+        const allowed = field.options.map((o) => o.value);
+        base = base.refine((v) => v === "" || allowed.includes(v), { message: `Choose a listed ${field.label}.` });
+      }
+      return field.required ? base.refine(filled, { message: `${field.label} is required.` }) : base.optional();
+    }
+    case "number": {
+      // literal("") must come first: coercion turns "" into 0.
+      const whole = z
+        .number({ error: `${field.label} must be a number.` })
+        .int(`${field.label} must be a whole number.`)
+        .min(0, `${field.label} can't be negative.`)
+        .max(1_000_000, `${field.label} is too large.`);
       return field.required
-        ? z.string().min(1, `${field.label} is required.`)
-        : z.string().optional();
-    case "number":
-      // Note: literal("") must come first — z.coerce.number() happily
-      // coerces "" to 0 (Number("") === 0) rather than failing, so if it ran
-      // first in the union an untouched optional field would silently save
-      // as 0 instead of staying null.
+        ? z.string().min(1, `${field.label} is required.`).transform(Number).pipe(whole)
+        : blankOr(whole, Number);
+    }
+    case "date": {
+      const day = z
+        .date({ error: `${field.label} is not a valid date.` })
+        .min(new Date("1900-01-01"), `${field.label} is too far in the past.`)
+        .max(new Date("2200-01-01"), `${field.label} is too far in the future.`);
       return field.required
-        ? z.coerce.number({ error: `${field.label} must be a number.` })
-        : z.union([z.literal(""), z.coerce.number()]).optional();
-    case "date":
-      return field.required
-        ? z.coerce.date({ error: `${field.label} is required.` })
-        : z.union([z.coerce.date(), z.literal("")]).optional();
+        ? z.string().min(1, `${field.label} is required.`).transform((v) => new Date(v)).pipe(day)
+        : blankOr(day, (v) => new Date(v));
+    }
     case "boolean":
       return z.boolean();
   }

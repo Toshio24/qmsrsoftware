@@ -12,10 +12,15 @@ export async function computeCoverageGaps(productId?: string): Promise<GapResult
   const [allItems, allLinks] = await Promise.all([getMatrixItems(undefined, productId), getMatrixLinks()]);
 
   const coverageKey = (targetId: string, linkType: string) => `${targetId}:${linkType}`;
-  const covered = new Set(allLinks.map((l) => coverageKey(l.targetItemId, l.linkType)));
+  // A retired, obsolete or rejected record neither needs cover nor gives it.
+  const items = allItems.filter((i) => i.status !== "RETIRED" && i.status !== "OBSOLETE" && i.status !== "REJECTED");
+  const inUse = new Set(items.map((i) => i.id));
+  const covered = new Set(
+    allLinks.filter((l) => inUse.has(l.sourceItemId)).map((l) => coverageKey(l.targetItemId, l.linkType))
+  );
 
   return gapRules.map((rule) => {
-    const candidates = allItems.filter((i) => i.itemType === rule.itemType);
+    const candidates = items.filter((i) => i.itemType === rule.itemType);
     const gapItems = candidates.filter(
       (i) => !covered.has(coverageKey(i.id, rule.requiredIncomingLinkType))
     );

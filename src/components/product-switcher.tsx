@@ -29,7 +29,7 @@ export function ProductSwitcher({
     <div className="mt-2">
       <label
         htmlFor="productId"
-        className="text-[10px] font-semibold uppercase tracking-wide text-neutral-400"
+        className="text-[10px] font-semibold uppercase tracking-wide text-muted"
       >
         Viewing product
       </label>
@@ -51,7 +51,7 @@ export function ProductSwitcher({
             switchProductAction(next);
           });
         }}
-        className="mt-0.5 w-full rounded-md border border-neutral-300 bg-white px-2 py-1 text-sm font-medium disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-900"
+        className="input mt-0.5 w-full"
       >
         {products.map((product) => (
           <option key={product.id} value={product.id}>

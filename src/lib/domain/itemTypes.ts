@@ -8,10 +8,8 @@ import {
   Cog,
   FileInput,
   FileOutput,
-  FileText,
   GraduationCap,
   MessageSquareWarning,
-  Milestone,
   Search,
   ShieldCheck,
   Truck,
@@ -98,54 +96,6 @@ export type ItemTypeConfig = {
 };
 
 export const itemTypeRegistry: ItemTypeConfig[] = [
-  {
-    type: ItemType.DESIGN_PLAN,
-    slug: "design-plans",
-    label: "Design & Development Plan",
-    pluralLabel: "Design & Development Plans",
-    codePrefix: "DP",
-    icon: Milestone,
-    titleField: "scope",
-    fields: [
-      { key: "scope", label: "Scope", kind: "textarea", required: true },
-      {
-        key: "designStages",
-        label: "Design & development stages",
-        kind: "textarea",
-        required: true,
-        helpText:
-          "The stages of design and development (e.g. concept, feasibility, detailed design, verification, validation, transfer).",
-      },
-      {
-        key: "reviewScheduleAndMethods",
-        label: "Review, verification & validation plan",
-        kind: "textarea",
-        required: true,
-        helpText:
-          "Review, verification, and validation activities appropriate to each stage, and when they occur.",
-      },
-      {
-        key: "responsibilitiesAndAuthorities",
-        label: "Responsibilities & authorities",
-        kind: "textarea",
-        required: true,
-      },
-      {
-        key: "interfaceManagement",
-        label: "Interface management",
-        kind: "textarea",
-        helpText:
-          "How communication and responsibility are managed between different groups/individuals involved in design and development.",
-      },
-      {
-        key: "transferPlan",
-        label: "Design transfer approach",
-        kind: "textarea",
-        helpText: "Planned approach for transferring design outputs to production (§7.3.8).",
-      },
-      { key: "targetCompletionDate", label: "Target completion date", kind: "date" },
-    ],
-  },
   {
     type: ItemType.RISK_ITEM,
     slug: "risks",
@@ -312,34 +262,6 @@ export const itemTypeRegistry: ItemTypeConfig[] = [
     fields: [
       { key: "procedure", label: "Procedure", kind: "textarea", required: true },
       { key: "acceptanceCriteria", label: "Acceptance criteria", kind: "textarea", required: true },
-    ],
-  },
-  {
-    type: ItemType.CONTROLLED_DOCUMENT,
-    slug: "documents",
-    label: "Controlled Document",
-    pluralLabel: "Controlled Documents",
-    codePrefix: "DOC",
-    icon: FileText,
-    titleField: "docName",
-    fields: [
-      { key: "docName", label: "Document name", kind: "text", required: true },
-      { key: "controlNumber", label: "Control number", kind: "text", required: true },
-      { key: "revision", label: "Revision", kind: "text", required: true },
-      {
-        key: "googleDocUrl",
-        label: "Google Doc link",
-        kind: "url",
-        helpText: "Pointer to the live, editable document.",
-      },
-      {
-        key: "pdfSnapshotUrl",
-        label: "PDF snapshot link",
-        kind: "url",
-        helpText: "Required before this revision can be signed as effective (Phase 5).",
-      },
-      { key: "effectiveDate", label: "Effective date", kind: "date" },
-      { key: "reviewCycleMonths", label: "Review cycle (months)", kind: "number" },
     ],
   },
   {
@@ -541,13 +463,11 @@ export const itemTypeRegistry: ItemTypeConfig[] = [
 // separate from ENT's. Everything else (Suppliers, CAPAs, Training Records,
 // ...) is organizational, not per-device, and is never scoped to a product.
 export const DESIGN_CONTROL_TYPES: ItemType[] = [
-  ItemType.DESIGN_PLAN,
   ItemType.USER_NEED,
   ItemType.DESIGN_INPUT,
   ItemType.DESIGN_OUTPUT,
   ItemType.VERIFICATION_TEST,
   ItemType.VALIDATION_TEST,
-  ItemType.CONTROLLED_DOCUMENT,
 ];
 
 export const RISK_MANAGEMENT_TYPES: ItemType[] = [ItemType.RISK_ITEM, ItemType.RISK_CONTROL];

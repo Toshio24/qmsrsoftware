@@ -5,5 +5,6 @@
 export function normalizeUrl(value: string): string {
   const trimmed = value.trim();
   if (!trimmed) return trimmed;
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  // Only web links: any other scheme (javascript:, data:) is never stored as-is.
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }

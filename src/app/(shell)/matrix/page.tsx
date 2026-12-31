@@ -6,9 +6,14 @@ import { itemTypeRegistry, itemTypeBySlug } from "@/lib/domain/itemTypes";
 import { ItemType } from "@/generated/prisma/enums";
 import { cn } from "@/lib/utils";
 import { TableView } from "./table-view";
-import { FlowChartView } from "./flow-chart-view";
+import { DocumentView } from "./document-view";
+import { getDocumentTrace } from "@/lib/server/documents/links";
+import { canEdit } from "@/lib/domain/roles";
+import { TraceMap } from "@/components/trace/trace-map";
+import { getTraceMap } from "@/lib/server/repository/traceMap";
 
-const VIEW_MODES = ["table", "flow"] as const;
+const VIEW_MODES = ["map", "table", "documents"] as const;
+const VIEW_LABELS = { map: "Map", table: "Records table", documents: "Documents" };
 type ViewMode = (typeof VIEW_MODES)[number];
 
 export default async function MatrixPage({
@@ -16,9 +21,14 @@ export default async function MatrixPage({
 }: {
   searchParams: Promise<{ view?: string; type?: string; focus?: string }>;
 }) {
-  await requireUser();
+  const user = await requireUser();
   const { view: viewParam, type: typeSlug, focus } = await searchParams;
-  const view: ViewMode = viewParam === "flow" ? "flow" : "table";
+  // A focus or type filter only applies to records, so it implies the records view.
+  const view: ViewMode = VIEW_MODES.includes(viewParam as ViewMode)
+    ? (viewParam as ViewMode)
+    : focus || typeSlug
+      ? "table"
+      : "map";
 
   const typeConfig = typeSlug ? itemTypeBySlug.get(typeSlug) : undefined;
   const typeFilter: ItemType | undefined = typeConfig?.type;
@@ -40,6 +50,10 @@ export default async function MatrixPage({
     links = allLinks.filter((l) => connected.has(l.sourceItemId) && connected.has(l.targetItemId));
   }
 
+  const trace = view === "documents" ? await getDocumentTrace(product?.id ?? null) : null;
+
+  const map = view === "map" ? await getTraceMap(product?.id ?? null) : null;
+
   const baseParams = new URLSearchParams();
   if (typeSlug) baseParams.set("type", typeSlug);
 
@@ -48,15 +62,19 @@ export default async function MatrixPage({
       <div className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold">Trace Matrix</h1>
+            <h1 className="text-2xl font-semibold">Traceability</h1>
             {product && (
               <span className="rounded-full bg-neutral-900 px-2 py-0.5 text-xs font-medium text-white dark:bg-neutral-100 dark:text-neutral-900">
                 {product.name}
               </span>
             )}
           </div>
-          <p className="text-sm text-neutral-500">
-            {focus
+          <p className="text-sm text-muted">
+            {map
+              ? "How every need, input, output, test and risk connects, and which documents they come from."
+              : trace
+              ? "Map which document traces to which. Tick to link; every change is logged."
+              : focus
               ? `Showing the full upstream/downstream chain for the focused item (${items.length} item${items.length === 1 ? "" : "s"}).`
               : `${items.length} item${items.length === 1 ? "" : "s"}`}
           </p>
@@ -65,7 +83,7 @@ export default async function MatrixPage({
           {focus && (
             <Link
               href={`/matrix?view=${view}${typeSlug ? `&type=${typeSlug}` : ""}`}
-              className="text-sm text-neutral-500 underline-offset-2 hover:underline"
+              className="text-sm text-muted underline-offset-2 hover:underline"
             >
               Clear focus
             </Link>
@@ -87,26 +105,27 @@ export default async function MatrixPage({
                 key={mode}
                 href={`/matrix?${params.toString()}`}
                 className={cn(
-                  "rounded-md px-3 py-1.5 text-sm capitalize",
+                  "rounded-md px-3 py-1.5 text-sm",
                   view === mode
                     ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
-                    : "text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    : "text-muted hover:bg-neutral-100 dark:hover:bg-neutral-800"
                 )}
               >
-                {mode === "flow" ? "Flow chart" : mode}
+                {VIEW_LABELS[mode]}
               </Link>
             );
           })}
         </div>
 
-        <form className="flex items-center gap-2">
+        <form className={cn("flex items-center gap-2", view !== "table" && "hidden")}>
           <input type="hidden" name="view" value={view} />
           {focus && <input type="hidden" name="focus" value={focus} />}
-          <label className="text-sm text-neutral-500">Filter by type:</label>
+          <label className="text-sm text-muted">Filter by type:</label>
           <select
             name="type"
+            aria-label="Filter by type"
             defaultValue={typeSlug ?? ""}
-            className="rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+            className="input"
           >
             <option value="">All types</option>
             {itemTypeRegistry.map((c) => (
@@ -117,17 +136,19 @@ export default async function MatrixPage({
           </select>
           <button
             type="submit"
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700"
+            className="btn btn-secondary"
           >
             Apply
           </button>
         </form>
       </div>
 
-      {view === "table" ? (
+      {trace ? (
+        <DocumentView {...trace} canEdit={canEdit(user.role)} />
+      ) : view === "table" ? (
         <TableView items={items} links={links} focusId={focus} />
       ) : (
-        <FlowChartView items={items} links={links} />
+        map && <TraceMap nodes={map.nodes} edges={map.edges} canWrite={canEdit(user.role)} initialSelected={focus} />
       )}
     </div>
   );

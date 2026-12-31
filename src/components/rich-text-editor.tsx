@@ -71,7 +71,7 @@ function InsertTablePopover({
         aria-label="Rows"
         className="w-10 rounded border border-neutral-300 bg-white px-1 py-0.5 text-xs dark:border-neutral-700 dark:bg-neutral-900"
       />
-      <span className="text-xs text-neutral-400">×</span>
+      <span className="text-xs text-muted">×</span>
       <input
         type="number"
         min={1}
@@ -84,14 +84,14 @@ function InsertTablePopover({
       <button
         type="button"
         onClick={() => onInsert(rows, cols)}
-        className="rounded bg-neutral-900 px-2 py-0.5 text-xs font-medium text-white dark:bg-neutral-100 dark:text-neutral-900"
+        className="btn btn-primary"
       >
         Insert
       </button>
       <button
         type="button"
         onClick={onCancel}
-        className="px-1 text-xs text-neutral-500 hover:underline"
+        className="px-1 text-xs text-muted hover:underline"
       >
         Cancel
       </button>

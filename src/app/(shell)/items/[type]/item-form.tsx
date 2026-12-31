@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useRef, useState } from "react";
+import { useUnsavedWarning } from "@/components/use-unsaved-warning";
 import type { FieldConfig } from "@/lib/domain/itemTypes";
 import { toEditableHtml } from "@/lib/domain/richText";
 import { RichTextEditor } from "@/components/rich-text-editor";
@@ -33,12 +34,12 @@ function FieldInput({
     return (
       <div>
         <label className="text-sm font-medium">{field.label}</label>
-        <p className="mt-1 w-full rounded-md border border-dashed border-neutral-300 bg-neutral-50 px-3 py-2 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+        <p className="input mt-1 w-full">
           {defaultValue === null || defaultValue === undefined || defaultValue === ""
             ? "Computed on save"
             : String(defaultValue)}
         </p>
-        {field.helpText && <p className="mt-1 text-xs text-neutral-500">{field.helpText}</p>}
+        {field.helpText && <p className="mt-1 text-xs text-muted">{field.helpText}</p>}
       </div>
     );
   }
@@ -87,7 +88,7 @@ function FieldInput({
             </option>
           ))}
         </select>
-        {field.helpText && <p className="mt-1 text-xs text-neutral-500">{field.helpText}</p>}
+        {field.helpText && <p className="mt-1 text-xs text-muted">{field.helpText}</p>}
       </div>
     );
   }
@@ -104,7 +105,7 @@ function FieldInput({
             required={field.required}
           />
         </div>
-        {field.helpText && <p className="mt-1 text-xs text-neutral-500">{field.helpText}</p>}
+        {field.helpText && <p className="mt-1 text-xs text-muted">{field.helpText}</p>}
       </div>
     );
   }
@@ -139,7 +140,7 @@ function FieldInput({
           ))}
         </datalist>
       )}
-      {field.helpText && <p className="mt-1 text-xs text-neutral-500">{field.helpText}</p>}
+      {field.helpText && <p className="mt-1 text-xs text-muted">{field.helpText}</p>}
     </div>
   );
 }
@@ -153,7 +154,7 @@ function AttachmentFields() {
   return (
     <div className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
       <p className="text-sm font-medium">Attachments (optional)</p>
-      <p className="mt-1 text-xs text-neutral-500">
+      <p className="mt-1 text-xs text-muted">
         Reference links — Google Docs, etc. You can also add these later from the item&rsquo;s
         page.
       </p>
@@ -167,7 +168,7 @@ function AttachmentFields() {
               <button
                 type="button"
                 onClick={() => setRowIds((rows) => rows.filter((r) => r !== id))}
-                className="shrink-0 self-start text-xs text-neutral-500 underline-offset-2 hover:underline"
+                className="shrink-0 self-start text-xs text-muted underline-offset-2 hover:underline"
                 aria-label="Remove attachment row"
               >
                 Remove
@@ -199,7 +200,7 @@ function CustomFieldFields() {
   return (
     <div className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
       <p className="text-sm font-medium">Additional fields (optional)</p>
-      <p className="mt-1 text-xs text-neutral-500">
+      <p className="mt-1 text-xs text-muted">
         Anything this form doesn&rsquo;t already ask for — a label and a value. You can also add
         these later from the item&rsquo;s page.
       </p>
@@ -218,7 +219,7 @@ function CustomFieldFields() {
               <button
                 type="button"
                 onClick={() => setRowIds((rows) => rows.filter((r) => r !== id))}
-                className="shrink-0 self-start text-xs text-neutral-500 underline-offset-2 hover:underline"
+                className="shrink-0 self-start text-xs text-muted underline-offset-2 hover:underline"
                 aria-label="Remove field row"
               >
                 Remove
@@ -249,6 +250,7 @@ export function ItemForm({
   cancelHref,
   linkPicker,
   fieldSuggestions,
+  baseVersion,
 }: {
   fields: FieldConfig[];
   action: (prevState: ItemFormState, formData: FormData) => Promise<ItemFormState>;
@@ -258,12 +260,24 @@ export function ItemForm({
   allowCustomFields?: boolean;
   cancelHref?: string;
   linkPicker?: React.ReactNode;
+  baseVersion?: number;
   fieldSuggestions?: Record<string, string[]>;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
 
+  const [dirty, setDirty] = useState(false);
+  useUnsavedWarning(dirty && !pending);
+
   return (
-    <form action={formAction} className="flex max-w-2xl flex-col gap-4">
+    <form
+      className="flex max-w-2xl flex-col gap-4"
+      onInput={() => setDirty(true)}
+      action={formAction}
+      // React resets a form after its action; refusing keeps what was typed
+      // when the server rejects a field.
+      onReset={(e) => e.preventDefault()}
+    >
+      {baseVersion !== undefined && <input type="hidden" name="baseVersion" value={baseVersion} />}
       {fields.map((field) => (
         <FieldInput
           key={field.key}
@@ -277,18 +291,18 @@ export function ItemForm({
       {allowAttachments && <AttachmentFields />}
       {linkPicker}
 
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p role="alert" className="text-sm text-red-600">{state.error}</p>}
 
       <div className="flex items-center gap-3">
         <button
           type="submit"
           disabled={pending}
-          className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          className="btn btn-primary"
         >
           {pending ? "Saving…" : submitLabel}
         </button>
         {cancelHref && (
-          <Link href={cancelHref} className="text-sm text-neutral-500 hover:underline">
+          <Link href={cancelHref} className="text-sm text-muted hover:underline">
             Cancel
           </Link>
         )}

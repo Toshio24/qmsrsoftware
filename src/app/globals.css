@@ -1,73 +1,396 @@
 @import "tailwindcss";
 
-/* Class-based dark mode (toggled by ThemeToggle) instead of only following
-   OS preference, so `dark:` utilities respond to a manual switch. */
+/* Class-based dark mode (toggled by ThemeToggle). */
 @custom-variant dark (&:where(.dark, .dark *));
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* Neutrals carry a faint green cast taken from the leaf mark; one accent
+   (spruce) marks primary actions, selection and focus. */
+@theme {
+  --color-neutral-50: oklch(0.982 0.004 165);
+  --color-neutral-100: oklch(0.962 0.006 165);
+  --color-neutral-200: oklch(0.918 0.008 165);
+  --color-neutral-300: oklch(0.866 0.011 165);
+  --color-neutral-400: oklch(0.708 0.014 165);
+  --color-neutral-500: oklch(0.535 0.016 165);
+  --color-neutral-600: oklch(0.444 0.016 165);
+  --color-neutral-700: oklch(0.368 0.015 165);
+  --color-neutral-800: oklch(0.272 0.012 165);
+  --color-neutral-900: oklch(0.208 0.012 165);
+  --color-neutral-950: oklch(0.158 0.009 165);
 
-.dark {
-  --background: #0a0a0a;
-  --foreground: #ededed;
+  --color-accent-50: oklch(0.965 0.018 170);
+  --color-accent-100: oklch(0.928 0.035 170);
+  --color-accent-300: oklch(0.8 0.08 170);
+  --color-accent-600: oklch(0.48 0.09 170);
+  --color-accent-700: oklch(0.41 0.08 170);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-panel: var(--panel);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-muted: var(--muted);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+}
+
+:root {
+  --background: oklch(0.982 0.004 165);
+  --surface: #ffffff;
+  --panel: oklch(0.962 0.006 165);
+  --line: oklch(0.905 0.009 165);
+  --foreground: oklch(0.208 0.012 165);
+  --muted: oklch(0.49 0.016 165);
+  --link: oklch(0.41 0.08 170);
+}
+
+.dark {
+  --background: oklch(0.172 0.009 165);
+  --surface: oklch(0.212 0.01 165);
+  --panel: oklch(0.146 0.008 165);
+  --line: oklch(0.3 0.012 165);
+  --foreground: oklch(0.93 0.006 165);
+  --muted: oklch(0.7 0.014 165);
+  --link: oklch(0.8 0.08 170);
+  color-scheme: dark;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Rich text content — shared by the editor (components/rich-text-editor.tsx)
-   and the read-only rendering of the same HTML on an item's detail page, so
-   what you see while editing matches what's displayed after saving. */
+::selection {
+  background: oklch(0.82 0.09 170 / 0.45);
+}
+/* The page itself shows the caret; a box around the whole sheet is noise. */
+.rich-content.ProseMirror:focus-visible {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--color-accent-600);
+  outline-offset: 2px;
+}
+* {
+  scrollbar-color: var(--line) transparent;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-transparent px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-accent-600 text-white hover:bg-accent-700;
+  }
+  .btn-secondary {
+    @apply border-line bg-surface hover:bg-neutral-100 dark:hover:bg-neutral-800;
+  }
+  .btn-ghost {
+    @apply text-muted hover:bg-neutral-100 hover:text-foreground dark:hover:bg-neutral-800;
+  }
+  .btn-danger {
+    @apply border-line bg-surface text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40;
+  }
+  .btn-sm {
+    @apply px-2 py-1 text-xs;
+  }
+  .input {
+    @apply w-full rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-sm placeholder:text-muted focus:border-accent-600 disabled:opacity-60 dark:border-neutral-700;
+  }
+  .label {
+    @apply mb-1 block text-sm font-medium;
+  }
+  .panel {
+    @apply rounded-lg border border-line bg-surface;
+  }
+  .page-title {
+    @apply text-xl font-semibold tracking-tight text-balance;
+  }
+  .table-base {
+    @apply w-full text-left text-sm;
+  }
+  .table-base th {
+    @apply border-b border-line px-3 py-2 text-xs font-medium text-muted;
+  }
+  .table-base td {
+    @apply border-b border-line px-3 py-2 align-top;
+  }
+  .table-base tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium whitespace-nowrap;
+  }
+  .link {
+    color: var(--link);
+    @apply underline-offset-2 hover:underline;
+  }
+}
+
+/* ---------- Document content: editor, review copy and print ---------- */
+
 .rich-content {
-  line-height: 1.5;
+  line-height: 1.6;
+  overflow-wrap: break-word;
 }
-.rich-content p {
-  margin: 0 0 0.5em;
+.rich-content > * + * {
+  margin-top: 0.6em;
 }
-.rich-content p:last-child {
-  margin-bottom: 0;
+.rich-content h1 {
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1.25;
+  margin-top: 1.6em;
 }
-.rich-content ul,
-.rich-content ol {
-  margin: 0 0 0.5em;
+.rich-content h2 {
+  font-size: 1.175rem;
+  font-weight: 650;
+  line-height: 1.3;
+  margin-top: 1.7em;
+}
+.rich-content h3 {
+  font-size: 1rem;
+  font-weight: 650;
+  margin-top: 1.3em;
+}
+.rich-content > :first-child {
+  margin-top: 0;
+}
+.rich-content ul {
+  list-style: disc;
   padding-left: 1.5em;
 }
-.rich-content li {
-  margin: 0.15em 0;
+.rich-content ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.rich-content ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+.rich-content ul[data-type="taskList"] li {
+  display: flex;
+  gap: 0.5em;
+}
+.rich-content ul[data-type="taskList"] li > div {
+  flex: 1;
+}
+.rich-content a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rich-content blockquote {
+  padding: 0.5em 0.9em;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+}
+.rich-content pre {
+  overflow-x: auto;
+  padding: 0.75em 1em;
+  border-radius: 6px;
+  background: var(--panel);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.85em;
+}
+.rich-content img {
+  max-width: 100%;
+  height: auto;
+}
+.rich-content img.ProseMirror-selectednode {
+  outline: 2px solid var(--color-accent-600);
+}
+.rich-content mark {
+  background: oklch(0.91 0.13 95);
+  color: oklch(0.21 0.01 165);
+}
+.rich-content .tableWrapper {
+  overflow-x: auto;
 }
 .rich-content table {
   border-collapse: collapse;
-  margin: 0.5em 0;
   table-layout: fixed;
   width: 100%;
+  font-size: 0.875em;
 }
 .rich-content td,
 .rich-content th {
-  border: 1px solid var(--color-neutral-300, #d4d4d4);
-  padding: 0.35em 0.5em;
+  position: relative;
+  min-width: 3em;
+  border: 1px solid var(--color-neutral-300);
+  padding: 0.35em 0.55em;
   vertical-align: top;
 }
 .dark .rich-content td,
 .dark .rich-content th {
-  border-color: var(--color-neutral-700, #404040);
+  border-color: var(--color-neutral-700);
 }
 .rich-content th {
-  background: var(--color-neutral-100, #f5f5f5);
+  background: var(--panel);
   font-weight: 600;
   text-align: left;
 }
-.dark .rich-content th {
-  background: var(--color-neutral-800, #262626);
+.rich-content .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: oklch(0.7 0.09 170 / 0.2);
+  pointer-events: none;
+}
+.rich-content .column-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -2px;
+  width: 4px;
+  background: var(--color-accent-600);
+  pointer-events: none;
+}
+.rich-content .guidance {
+  padding: 0.45em 0.75em;
+  border: 1px dashed var(--color-neutral-300);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.dark .rich-content .guidance {
+  border-color: var(--color-neutral-700);
+}
+.hide-guidance .guidance {
+  display: none;
+}
+.rich-content .page-break {
+  border-top: 1px dashed var(--color-neutral-400);
+  height: 0;
+  margin-block: 1.5em;
+}
+
+/* Other people's cursors. */
+.collaboration-carets__caret {
+  position: relative;
+  border-left: 2px solid;
+  margin-inline: -1px;
+  pointer-events: none;
+}
+.collaboration-carets__label {
+  position: absolute;
+  top: -1.45em;
+  left: -2px;
+  border-radius: 3px 3px 3px 0;
+  padding: 0 0.35em;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* ---------- Print ---------- */
+
+@page {
+  margin: 18mm 16mm;
+}
+@media print {
+  :root,
+  .dark {
+    --background: #fff;
+    --surface: #fff;
+    --panel: #f3f4f3;
+    --line: #cfd4d1;
+    --foreground: #111;
+    --muted: #444;
+    --link: #111;
+    color-scheme: light;
+  }
+  body {
+    display: block;
+  }
+  .no-print,
+  .rich-content .guidance {
+    display: none !important;
+  }
+  .rich-content td,
+  .rich-content th {
+    border-color: #999 !important;
+  }
+  .rich-content .page-break {
+    border: 0;
+    break-after: page;
+  }
+  .rich-content tr,
+  .rich-content img {
+    break-inside: avoid;
+  }
+  .rich-content h1,
+  .rich-content h2,
+  .rich-content h3 {
+    break-after: avoid;
+  }
+  .rich-content .tableWrapper {
+    overflow: visible;
+  }
+}
+
+/* Suggested changes, and the differences shown when reviewing a revision. */
+.suggest-insertion,
+.diffAdded {
+  background: #dcfce7;
+  color: #14532d;
+  text-decoration: underline;
+  text-decoration-color: #16a34a;
+}
+.suggest-deletion,
+.diffRemoved {
+  background: #fee2e2;
+  color: #991b1b;
+  text-decoration: line-through;
+}
+.dark .suggest-insertion,
+.dark .diffAdded {
+  background: #14532d;
+  color: #dcfce7;
+}
+.dark .suggest-deletion,
+.dark .diffRemoved {
+  background: #7f1d1d;
+  color: #fee2e2;
+}
+.suggest-modification {
+  outline: 1px dashed #16a34a;
+}
+/* A whole suggested block wraps its element; keep lists and tables laid out. */
+ins.suggest-insertion:has(> p, > h1, > h2, > h3, > ul, > ol, > table, > div, > blockquote),
+del.suggest-deletion:has(> p, > h1, > h2, > h3, > ul, > ol, > table, > div, > blockquote) {
+  display: block;
+}
+ins.suggest-insertion:has(> li, > tr, > td, > th),
+del.suggest-deletion:has(> li, > tr, > td, > th) {
+  display: contents;
+}
+.comment-mark {
+  background: #fde68a80;
+  border-bottom: 2px solid #f59e0b;
+  cursor: pointer;
+}
+.comment-mark-active {
+  background: #fcd34d;
+}
+.dark .comment-mark {
+  background: #78350f80;
+}
+.dark .comment-mark-active {
+  background: #92400e;
+}
+/* Table headings stay readable in narrow columns instead of splitting words. */
+.rich-content th {
+  font-size: 0.8rem;
+  hyphens: auto;
+}
+.rich-content.compare {
+  font-size: 0.875rem;
 }

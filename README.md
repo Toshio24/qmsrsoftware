@@ -1,35 +1,101 @@
-# QMS Trace Matrix
+# Quality System
 
-Web app for a medical device QMS: traceability (user needs, design inputs/outputs, risk analysis, V&V tests, controlled documents), plus supplier/vendor quality, CAPA, nonconformance & complaints, internal audits & management review, and training/equipment records — with 21 CFR Part 11-oriented audit trail and e-signature support.
+In-house medical device QMS: the Design Development File (ISO 13485 §7.3) as
+collaborative controlled documents with review and electronic approval, linked
+design-control and risk records, and quality operations (CAPA, nonconformance,
+complaints, audits, management review, suppliers, training, equipment).
 
-See `/Users/toshin/.claude/plans/compiled-weaving-graham.md` for the full design and phased build plan.
+## Run locally
 
-## Local development
+```sh
+cp .env.example .env            # set DATABASE_URL and SESSION_SECRET
+docker compose up -d db
+npm install
+npx prisma migrate deploy
+npm run db:seed                 # prints the temporary admin password
+npm run dev                     # web on :3000, sync server on :1234
+```
 
-1. Copy `.env.example` to `.env` and fill in `SESSION_SECRET` (a local `DATABASE_URL` is already set for the docker-compose Postgres below).
-2. Start local Postgres: `docker compose up -d db`
-3. Install dependencies: `npm install`
-4. Apply migrations: `npx prisma migrate dev`
-5. Seed the initial admin account: `npm run db:seed` (creates `admin` / `ChangeMe123!`, forced to change on first login)
-6. Run the app: `npm run dev`, then open [http://localhost:3000](http://localhost:3000)
-7. Check `/api/health` to confirm the app can reach the database.
+## How documents work
 
-There's no public sign-up — an Admin creates every other account from **Admin → Users**.
+1. **Design Development File** lists every roadmap record for the selected product. Device
+   traits set what applies; Quality can override with a recorded justification.
+2. A document is written together in real time. The sync server saves each change,
+   with the signed-in author, before applying it. **History** replays that log.
+3. The author picks reviewers and one final approver and signs with their
+   password. The content is frozen and hashed (SHA-256).
+4. Reviewers sign or send it back. The approver, who can't have written in that
+   revision, approves or rejects.
+5. An approved revision never changes. New work starts the next revision letter.
 
-## Status
+A test report can't be submitted until its protocol is approved.
 
-- **Phase 0 (scaffolding)** — done: Next.js + TypeScript + Tailwind, Prisma schema for the full trace-item/version/link/audit/signature data model, local Postgres via Docker Compose.
-- **Phase 1 (auth & users)** — done: username/password login (argon2), DB-backed sessions with idle timeout + absolute expiry, account lockout after repeated failed logins, forced password reset flow, role-based access control (Admin/QA/Author/Approver/Auditor read-only), and an Admin → Users page to create accounts, change roles, deactivate/reactivate, force resets, and unlock accounts.
-- **Phase 2 (registry-driven CRUD)** — done: all 17 item types (the original 8 design-control types plus Supplier, Supplier Audit, CAPA, Nonconformance, Complaint, Internal Audit, Management Review, Training Record, Equipment) are driven by one generic engine (`src/lib/domain/itemTypes.ts`) instead of per-type pages — create, versioned edit, version history, and a simple (not yet signature-gated) status control all work the same way for every type. Every item-type list page has a **List / Board / Grid** view toggle (`?view=list|board|grid`). Also added an app-wide manual **light/dark theme toggle**.
-- **Phase 3 (trace links + matrix)** — done: every item detail page has a "Trace links" section to add/remove typed relationships (`src/lib/domain/linkRules.ts` defines which link types are valid between which item types) and see incoming/outgoing links on both ends. `/matrix` has a filterable **table view** and an interactive **flow-chart view** (React Flow + dagre auto-layout), both supporting a "focus item" mode (`?focus=<id>`) that shows just one item's full upstream/downstream chain. `/matrix/gaps` reports design-control coverage (e.g. design outputs with no linked verification test).
-- **Phase 4 (audit trail)** — done: every create, edit, status change, link add/remove, login/logout/failed-login, password change, and admin user action writes an `AuditLog` row (`src/lib/server/audit.ts`) in the same database transaction as the change itself, so a write can't commit without its audit entry. `/audit-log` (Admin/QA/Auditor read-only) is a searchable, filterable viewer. Underneath, Postgres itself enforces immutability regardless of caller: `BEFORE UPDATE OR DELETE` and `BEFORE TRUNCATE` triggers reject any attempt to modify the audit log, e-signatures, or any version-history table, and reject hard deletes of trace items/links — verified directly via `psql`, not just through the app.
-  - **Deferred to a later hardening pass**: full Postgres role separation (a restricted low-privilege role for the running app vs. an owner role for migrations). The trigger-based protection above already stops the app's own code (or a raw SQL statement) from tampering with regulated data; role separation is an additional layer worth setting up deliberately when configuring real production credentials (Neon), not something to bolt on with a hardcoded local password now.
-- **Phase 5 (e-signatures)** — done: moving a record to **Approved**, **Effective**, or **Rejected** now requires signing — re-entering your password (independently re-verified server-side, not just trusting the session), which is bound to the exact version being signed along with a SHA-256 hash of its contents and a snapshot of the attestation text. Only Approver/QA/Admin roles can sign; Author and Auditor-read-only can't. Controlled documents specifically can't be approved or made effective without a PDF snapshot attached (a live Google Doc isn't an immutable record — see caveats). There's also an optional "sign as reviewed" action that records a sign-off without changing status. Every signature is itself audit-logged. Trace links and the matrix now also show each linked item's status badge, so you can see at a glance whether something you're tracing to is still a draft or already effective.
-- **Phase 6 (exports)** — done: `/exports` offers CSV and PDF downloads of the full trace matrix (every item, its links, its status) and the coverage-gap report; every download writes its own `EXPORT` audit-log entry.
-- **UI/UX pass** (done alongside Phase 6, on request): the dashboard — a placeholder since Phase 0 — is now real: stat tiles for item counts by status, a design-control coverage meter, quick-create links, and a recent-activity feed pulled from the audit log. The sidebar nav got a per-item-type icon (`lucide-react`) and is now sticky/independently scrollable so it doesn't get lost with 17+ item types. Key routes (dashboard, item lists, matrix) show skeleton loading states instead of a blank page while data loads. The coverage meter component (severity-colored progress bar) is shared between the dashboard and the gaps report.
-- **Bug fix + Attachments feature** (post-launch, on request): fixed a real bug where the Google Doc link field on controlled documents used `<input type="url">`, which silently blocks form submission if you paste a link without `https://` — switched to a plain text input with server-side URL normalization instead. Added a generic **Attachments** feature (add/remove any number of named reference links, e.g. Google Docs, on any item type, each add/remove audit-logged, same soft-delete-only DB protection as trace links) available in two places: an "Attachments (optional)" section right on every item's **New** form (add links while creating the record, created atomically with the item), and an Attachments section on the item's detail page for adding/removing anytime after. Distinct from Controlled Documents' own version-scoped `googleDocUrl`/`pdfSnapshotUrl` fields, which remain the compliance-critical ones tied to signing.
-- **Trace link picker polish**: the target-item dropdown's placeholder is now a real, selectable "— None —" option (it used to be a disabled placeholder, which some browsers render in a way that looks like the first real item is pre-selected). Also added a "View in Trace Matrix" link on every item's detail page that jumps straight to `/matrix` focused on that item.
-- **Folders** (on request, applies to all 17 item types): every item type's **List** view is now a folder browser — create nested folders/subfolders scoped to that type, and file items into them either by dragging an item row onto a folder card or breadcrumb segment, or via a "Move to folder" dropdown per row (a fully accessible, keyboard/touch-friendly equivalent of the drag). Deleting a folder never deletes its contents — items and subfolders move up to the parent (or root) instead. Board and Grid views deliberately ignore folders and always show every item flat, since folder navigation doesn't map cleanly onto a Kanban/card layout. Every folder create/rename/delete and every item move is audit-logged.
-- **Delete deactivated users** (on request — "it's deactivated but still there"): Admin → Users now hides deactivated accounts behind a "Show deactivated users (n)" toggle instead of always listing them, and deactivated users get a **Delete** action (confirm dialog, since this is the app's one genuine hard-delete). A user can only be deleted after being deactivated, and only if they have no trace items, signatures, links, attachments, folders, or version history on record — Postgres's own foreign-key constraints enforce this (caught and surfaced as a friendly error), since that history has to stay traceable per the audit-trail design. Users with real activity stay deactivated forever rather than being deletable, by design. The deletion itself is audit-logged (new `AuditAction.DELETE`) before the row is removed, in the same transaction, so a successful delete always leaves a trace of who deleted whom and when.
+## Records and the trace matrix
 
-See the plan doc for what's left (Phase 7 hardening: backups, login-lockout tuning, Postgres role separation).
+Records can be seen as a table or a board, and the trace matrix as a map, a
+table or document by document. A document's **Links** tab can build links from
+its tables: give each row an ID and fill in "Traces to" or "Satisfies", then
+preview and **Sync to trace matrix**.
+
+## Vendors
+
+Candidate CMOs, CDMOs and suppliers are compared on a weighted scorecard, with
+their questionnaire answers, audits and quality agreement, and a list of what is
+still missing. They are the same supplier records used elsewhere. Every save of
+an assessment is kept. Auditing a vendor means rating each line of a
+checklist (`src/lib/domain/auditChecklist.ts`), which gives the audit's score.
+
+The tracking list shows each candidate's stage, contact, follow-up date and
+contact log, and downloads as CSV.
+
+## Timeline
+
+One Gantt chart per product, with lanes, plus a company-wide view. Drag to move
+or stretch events and drag from an event's dot to make another follow it.
+Deleted events are hidden but kept in the history.
+
+## Deploy
+
+Two processes share one Postgres database:
+
+- **Web app** (Vercel): `DATABASE_URL`, `SESSION_SECRET`, `COLLAB_URL`.
+- **Sync server** (any always-on host; see `collab/Dockerfile`): `DATABASE_URL`,
+  `SESSION_SECRET`, `PORT`. It must be served over TLS (`wss://`).
+
+`npm run build` applies pending migrations.
+
+### Starting from an empty database
+
+The 2026-12 rewrite replaced the old migrations, so a database from before it
+must be erased before the first deploy. This is permanent:
+
+```sh
+DATABASE_URL="<that database>" npm run db:wipe -- <its host>
+DATABASE_URL="<that database>" npx prisma migrate deploy
+DATABASE_URL="<that database>" npm run db:seed
+```
+
+## Before relying on it for regulated records
+
+Software alone doesn't make a system compliant. ISO 13485 §4.1.6 and FDA require
+you to validate it for your intended use, and 21 CFR 11.100(c) requires a
+certification to FDA before using electronic signatures. Also set up and test
+database backups, and run the app with a database role that doesn't own the
+tables, so the protective triggers can't be dropped by the application.
+
+## Tests
+
+- `npm run test:suggestions`: fuzzes Suggesting mode (no server needed).
+- `npm run test:e2e`: the whole workflow in a real browser. Needs `npm run dev` and an empty local database.
+- `node e2e/records.mjs`: every record type, signatures, status rules, hostile input. Run after `test:e2e`.
+- `node e2e/failures.mjs`: permissions, forged requests, outages, numbering and traceability. Run after `test:e2e`; set `SYNC_PID_FILE` to include the sync-server outage.
+- `node e2e/security.mjs`: password guessing, sessions, forged signatures, exports, paste and drop. Run after `test:e2e`.
+- `node e2e/recovery.mjs`: lockout, security questions and the administrator's controls. Run after `test:e2e`.
+- `node e2e/trace.mjs`: building links from document tables, and the trace map. Run after `test:e2e`.
+- `node e2e/vendors.mjs`: adding, scoring and comparing vendors and their documents. Run after `test:e2e`.
+- `node e2e/timeline.mjs`: events, moving and stretching, links between events. Run after `test:e2e`.
+- `node e2e/crawl.mjs`: clicks every link and button as each role. Slow (over 10 minutes).
+- `node e2e/audit.mjs`: every page per role at phone to desktop widths, light and dark. Run last.
+- `node e2e/browsers.mjs`: two people suggesting at once, in Chromium and WebKit. Run after `test:e2e`.
+
+`patches/` holds fixes to two libraries, applied on `npm install`. Re-run these tests before upgrading either one.

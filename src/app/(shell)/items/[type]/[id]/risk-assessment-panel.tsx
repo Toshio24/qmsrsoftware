@@ -33,18 +33,18 @@ function RiskColumn({
 
   return (
     <div className="flex-1 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
-      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">{heading}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted">{heading}</p>
       <dl className="mt-2 flex flex-col gap-1.5 text-sm">
         <div className="flex items-center justify-between">
-          <dt className="text-neutral-500">Severity</dt>
+          <dt className="text-muted">Severity</dt>
           <dd>{levelLabel(SEVERITY_LEVELS, severity)}</dd>
         </div>
         <div className="flex items-center justify-between">
-          <dt className="text-neutral-500">Probability</dt>
+          <dt className="text-muted">Probability</dt>
           <dd>{levelLabel(PROBABILITY_LEVELS, probability)}</dd>
         </div>
         <div className="flex items-center justify-between">
-          <dt className="text-neutral-500">RPN</dt>
+          <dt className="text-muted">RPN</dt>
           <dd className="font-semibold tabular-nums">{rpn ?? "—"}</dd>
         </div>
       </dl>
@@ -56,7 +56,7 @@ function RiskColumn({
             {ACCEPTABILITY_LABEL[acceptability]}
           </span>
         ) : (
-          <span className="text-xs text-neutral-400">Not yet assessed</span>
+          <span className="text-xs text-muted">Not yet assessed</span>
         )}
       </div>
     </div>
@@ -66,7 +66,7 @@ function RiskColumn({
 export function RiskAssessmentPanel({ version }: { version: Record<string, unknown> }) {
   return (
     <div>
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
         Risk assessment
       </h2>
       <div className="mt-3 flex flex-col gap-3 sm:flex-row">

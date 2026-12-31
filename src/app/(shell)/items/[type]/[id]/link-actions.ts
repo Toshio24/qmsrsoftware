@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth/session";
+import { requireWriter } from "@/lib/auth/session";
 import { addTraceLink, removeTraceLink } from "@/lib/server/repository/links";
 import { LinkType } from "@/generated/prisma/enums";
 
@@ -13,7 +13,7 @@ export async function addLinkAction(
   _prevState: AddLinkFormState,
   formData: FormData
 ): Promise<AddLinkFormState> {
-  const user = await requireUser();
+  const user = await requireWriter();
   const targetItemId = formData.get("targetItemId") as string;
   const linkType = formData.get("linkType") as LinkType;
   if (!targetItemId || !linkType) {
@@ -28,7 +28,7 @@ export async function addLinkAction(
 }
 
 export async function removeLinkAction(formData: FormData) {
-  const user = await requireUser();
+  const user = await requireWriter();
   const linkId = formData.get("linkId") as string;
   const slug = formData.get("slug") as string;
   const traceItemId = formData.get("traceItemId") as string;

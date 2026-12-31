@@ -4,6 +4,8 @@ export type GapRule = {
   itemType: ItemType;
   requiredIncomingLinkType: LinkType;
   label: string;
+  /** What one record is missing, in a few words. */
+  missing: string;
 };
 
 /**
@@ -17,40 +19,30 @@ export const gapRules: GapRule[] = [
     itemType: ItemType.USER_NEED,
     requiredIncomingLinkType: LinkType.DERIVED_FROM,
     label: "User needs with no design input derived from them",
+    missing: "No design input yet",
   },
   {
     itemType: ItemType.DESIGN_INPUT,
     requiredIncomingLinkType: LinkType.SATISFIES,
     label: "Design inputs with no design output satisfying them",
+    missing: "No design output satisfies it",
   },
   {
     itemType: ItemType.DESIGN_OUTPUT,
     requiredIncomingLinkType: LinkType.VERIFIES,
     label: "Design outputs with no linked verification test",
+    missing: "Not verified",
   },
   {
     itemType: ItemType.DESIGN_OUTPUT,
     requiredIncomingLinkType: LinkType.VALIDATES,
     label: "Design outputs with no linked validation test",
+    missing: "Not validated",
   },
   {
     itemType: ItemType.RISK_ITEM,
     requiredIncomingLinkType: LinkType.MITIGATES,
     label: "Risks with no mitigating control",
-  },
-  {
-    itemType: ItemType.USER_NEED,
-    requiredIncomingLinkType: LinkType.GOVERNS,
-    label: "User needs not governed by a Design & Development Plan",
-  },
-  {
-    itemType: ItemType.DESIGN_INPUT,
-    requiredIncomingLinkType: LinkType.GOVERNS,
-    label: "Design inputs not governed by a Design & Development Plan",
-  },
-  {
-    itemType: ItemType.DESIGN_OUTPUT,
-    requiredIncomingLinkType: LinkType.GOVERNS,
-    label: "Design outputs not governed by a Design & Development Plan",
+    missing: "No risk control",
   },
 ];

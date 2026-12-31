@@ -1,13 +1,14 @@
 "use server";
 
 import { notFound, redirect } from "next/navigation";
-import { getItemTypeConfigBySlug } from "@/lib/domain/itemTypes";
+import { getItemTypeConfigBySlug, isProductScopedType } from "@/lib/domain/itemTypes";
 import { parseItemForm } from "@/lib/domain/itemForm";
 import { createItem } from "@/lib/server/repository/items";
 import { getFolder } from "@/lib/server/repository/folders";
 import { addTraceLink } from "@/lib/server/repository/links";
 import type { LinkType } from "@/generated/prisma/enums";
-import { requireUser } from "@/lib/auth/session";
+import { requireWriter } from "@/lib/auth/session";
+import { getProduct } from "@/lib/server/repository/products";
 import type { ItemFormState } from "../item-form";
 
 function extractAttachments(formData: FormData) {
@@ -15,7 +16,7 @@ function extractAttachments(formData: FormData) {
   const urls = formData.getAll("attachmentUrl") as string[];
   return names
     .map((name, i) => ({ name: name.trim(), url: (urls[i] ?? "").trim() }))
-    .filter((a) => a.name && a.url);
+    .filter((a) => a.name || a.url);
 }
 
 function extractCustomFields(formData: FormData) {
@@ -23,7 +24,7 @@ function extractCustomFields(formData: FormData) {
   const values = formData.getAll("customFieldValue") as string[];
   return labels
     .map((label, i) => ({ label: label.trim(), value: (values[i] ?? "").trim() }))
-    .filter((f) => f.label && f.value);
+    .filter((f) => f.label || f.value);
 }
 
 export async function createItemAction(
@@ -33,7 +34,7 @@ export async function createItemAction(
   _prevState: ItemFormState,
   formData: FormData
 ): Promise<ItemFormState> {
-  const user = await requireUser();
+  const user = await requireWriter();
   const config = getItemTypeConfigBySlug(slug);
   if (!config) notFound();
 
@@ -51,8 +52,17 @@ export async function createItemAction(
   const parsed = parseItemForm(config, formData);
   if (!parsed.success) return { error: parsed.error };
 
+  if (isProductScopedType(config.type) && !productId) {
+    return { error: "Add a product first (Admin, Products), then create this record." };
+  }
+
   const attachments = extractAttachments(formData);
   const customFields = extractCustomFields(formData);
+  if (attachments.some((a) => !a.name || !a.url)) return { error: "Each attachment needs both a name and a link." };
+  if (customFields.some((f) => !f.label || !f.value)) return { error: "Each added field needs both a name and a value." };
+  if (attachments.some((a) => a.name.length > 200 || a.url.length > 2000)) return { error: "An attachment name or link is too long." };
+  if (customFields.some((f) => f.label.length > 100 || f.value.length > 2000)) return { error: "An added field is too long." };
+  if (productId && (!isProductScopedType(config.type) || !(await getProduct(productId)))) return { error: "Product not found." };
   const item = await createItem(
     config.type,
     parsed.data,
